@@ -1,0 +1,53 @@
+# Dá pra morar aqui?
+
+Raio-x do entorno de um endereço em São Paulo, feito com dados públicos.
+
+**Status:** validação dos dados. Ainda não há aplicação.
+
+## Plano
+
+1. Crime, alagamento e transporte
+2. Preço de venda (ITBI)
+3. Escolas, saúde e Censo
+
+## Situação dos dados (08/12/2026)
+
+| Base | Situação |
+|---|---|
+| SSP-SP, celulares subtraídos 2026 | Validada |
+| GeoSampa (alagamento e risco) | Não acessada: a rede usada não conectou |
+| ITBI (Prefeitura) | Não acessada: o site respondeu 403 ao download automático |
+| GTFS SPTrans | Pendente: exige cadastro |
+| INEP, CNES, IBGE | Pendente |
+
+### SSP-SP
+
+Arquivo: [CelularesSubtraidos_2026.xlsx](https://www.ssp.sp.gov.br/assets/estatistica/transparencia/baseDados/celularesSub/CelularesSubtraidos_2026.xlsx) (82 MB).
+
+- 288.349 linhas no estado, 170.177 na capital
+- Capital: 91,7% com coordenada utilizável, 8,2% sem coordenada, 0,1% fora da cidade
+- 135.208 boletins únicos utilizáveis
+- 548 pontos com 20 ou mais boletins concentram 18,5% deles
+- Ocorrências de 2026 vão de janeiro a outubro; 1,4% das linhas são de anos anteriores
+
+Cuidados:
+
+- Filtrar `RUBRICA`: além de furto e roubo há perda/extravio e outras. Os totais acima incluem todas.
+- Uma linha é um objeto, não um boletim.
+- Tratar à parte os pontos concentrados.
+
+## Reproduzir
+
+```powershell
+pip install pandas openpyxl
+```
+
+Baixe o arquivo para `data/raw/celulares_2026.xlsx` e rode:
+
+```powershell
+python scripts/validar_celulares.py data/raw/celulares_2026.xlsx
+```
+
+Os dados brutos não são versionados.
+
+Fonte: Secretaria da Segurança Pública do Estado de São Paulo.
