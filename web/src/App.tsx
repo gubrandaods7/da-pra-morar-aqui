@@ -510,16 +510,6 @@ function Report({ sources, area, place, hotspots, onHotspots, onRadius, onFocus 
         ))}
       </div>
 
-      <details className="rounded-xl border border-line p-3 text-sm">
-        <summary className="cursor-pointer font-medium">Antes de fechar, verifique</summary>
-        <ul className="mt-2 list-disc pl-5 text-muted">
-          <li>Visite à noite e no fim de semana.</li>
-          <li>Pergunte a vizinhos e porteiros onde evitam usar o celular.</li>
-          <li>Pergunte se a rua já alagou.</li>
-          <li>Faça o trajeto até o trabalho no horário de pico.</li>
-        </ul>
-      </details>
-
       <button onClick={share} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-muted hover:bg-raised hover:text-ink">
         <Link2 size={16} aria-hidden /> {copied || "Copiar link desta análise"}
       </button>
