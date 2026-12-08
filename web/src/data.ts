@@ -163,3 +163,20 @@ export function nearestSchools(data: Schools, point: LngLat) {
     return { kind, label: SCHOOL_LABELS[kind], ...best, count, median: data.median[kind] };
   });
 }
+
+export interface Boundary {
+  rings: LngLat[][];
+}
+
+/** Ponto dentro do município (teste do raio cruzando as bordas). */
+export function insideCity(boundary: Boundary, [x, y]: LngLat) {
+  let inside = false;
+  for (const ring of boundary.rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}

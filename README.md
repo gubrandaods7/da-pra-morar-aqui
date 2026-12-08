@@ -51,7 +51,8 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | GeoSampa, estações e terminais | Validada: 240 registros em operação |
 | GeoSampa, pontos de ônibus | Validada: 22.595 pontos (salvos pelo navegador) |
 | CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
-| GeoSampa, escolas | Pendente: 4 arquivos salvos pelo navegador |
+| GeoSampa, escolas | Validada: 6.906 escolas públicas e particulares |
+| IBGE, limite do município | Validada |
 | INEP, IBGE | Pendente |
 
 ### SSP-SP

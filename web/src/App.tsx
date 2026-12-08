@@ -1,6 +1,6 @@
 import { ArrowLeft, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { floods, geocode, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
+import { floods, geocode, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -20,6 +20,7 @@ export function App() {
   const [flood, setFlood] = useState<Flood | null>(null);
   const [transitData, setTransit] = useState<Transit | null>(null);
   const [schools, setSchools] = useState<Schools | null>(null);
+  const [boundary, setBoundary] = useState<Boundary | null>(null);
   const [error, setError] = useState("");
   const [place, setPlace] = useState<Place | null>(fromUrl);
   const [hotspots, setHotspots] = useState(true);
@@ -61,7 +62,18 @@ export function App() {
       .catch(() => setSchools(null));
   }, []);
 
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/limite.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setBoundary)
+      .catch(() => setBoundary(null));
+  }, []);
+
   function choose(next: Place | null) {
+    if (next && boundary && !insideCity(boundary, next.point)) {
+      setError("Esse ponto fica fora da cidade de São Paulo. Por enquanto, os dados cobrem só a capital.");
+      return;
+    }
     setPlace(next);
     setError("");
     const hash = next
@@ -111,6 +123,7 @@ export function App() {
         health={health}
         transit={transitData}
         schools={schools}
+        boundary={boundary}
         hotspots={hotspots}
         point={place?.point ?? null}
         onPick={(point: LngLat) => choose({ point, label: "Ponto no mapa" })}
@@ -130,7 +143,7 @@ export function App() {
             <h1 className="mb-2 mt-1 text-3xl font-semibold sm:text-4xl">Onde você quer morar?</h1>
             <p className="mb-5 text-slate-400">Veja o que os dados públicos dizem sobre o entorno antes de assinar.</p>
             {form}
-            <p className="mt-3 text-sm text-slate-500">Ou clique em um ponto do mapa de São Paulo.</p>
+            <p className="mt-3 text-sm text-slate-500">Ou clique em um ponto do mapa. Por enquanto, só a cidade de São Paulo (área sem sombra).</p>
             {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
           </div>
         </section>
@@ -362,6 +375,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Baixamos a planilha de celulares subtraídos da SSP-SP.</li>
         <li>Um script em Python filtra roubos e furtos da capital e agrega por coordenada.</li>
         <li>O navegador soma o que está dentro do raio escolhido.</li>
+        <li>Limite do município: malha municipal do IBGE. Os dados cobrem só a cidade de São Paulo.</li>
         <li>Escolas: equipamentos de educação públicos e particulares do GeoSampa.</li>
         <li>Transporte: estações de metrô e trem, terminais e pontos de ônibus do GeoSampa.</li>
         <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>

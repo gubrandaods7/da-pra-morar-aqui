@@ -2,7 +2,7 @@ import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { circle, SCHOOL_LABELS, visiblePoints, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
+import { circle, SCHOOL_LABELS, visiblePoints, type Boundary, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -60,12 +60,13 @@ interface Props {
   health: Health | null;
   transit: Transit | null;
   schools: Schools | null;
+  boundary: Boundary | null;
   hotspots: boolean;
   point: LngLat | null;
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ data, flood, health, transit, schools, hotspots, point, onPick }: Props) {
+export function Map({ data, flood, health, transit, schools, boundary, hotspots, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -98,6 +99,22 @@ export function Map({ data, flood, health, transit, schools, hotspots, point, on
     });
 
     instance.on("load", () => {
+      // fora do município fica escurecido: os dados cobrem só a capital
+      instance.addSource("boundary", { type: "geojson", data: collection([]) });
+      instance.addLayer({
+        id: "outside",
+        type: "fill",
+        source: "boundary",
+        filter: ["==", ["get", "part"], "outside"],
+        paint: { "fill-color": "#020617", "fill-opacity": 0.6 },
+      });
+      instance.addLayer({
+        id: "boundary-line",
+        type: "line",
+        source: "boundary",
+        filter: ["==", ["get", "part"], "outside"],
+        paint: { "line-color": "#e2e8f0", "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
+      });
       for (const id of ["thefts", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
@@ -108,7 +125,7 @@ export function Map({ data, flood, health, transit, schools, hotspots, point, on
         maxzoom: 15,
         paint: {
           "heatmap-weight": ["interpolate", ["linear"], ["get", "n"], 1, 0.02, 40, 1],
-          "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.15, 14, 0.6],
+          "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 1],
           "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 6, 14, 18],
           "heatmap-color": [
             "interpolate", ["linear"], ["heatmap-density"],
@@ -241,6 +258,14 @@ export function Map({ data, flood, health, transit, schools, hotspots, point, on
   }, [ready, health]);
 
   useEffect(() => {
+    if (!ready || !boundary) return;
+    const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+    setSource("boundary", [
+      { type: "Feature", geometry: { type: "Polygon", coordinates: [world, ...boundary.rings] }, properties: { part: "outside" } },
+    ]);
+  }, [ready, boundary]);
+
+  useEffect(() => {
     if (!ready || !schools) return;
     setSource(
       "schools",
@@ -267,9 +292,20 @@ export function Map({ data, flood, health, transit, schools, hotspots, point, on
   }, [ready, transit]);
 
   useEffect(() => {
-    if (!ready) return;
-    for (const [group, on] of Object.entries(shown) as [Group, boolean][]) {
-      for (const layer of GROUPS[group].layers) map.current!.setLayoutProperty(layer, "visibility", on ? "visible" : "none");
+    const instance = map.current;
+    if (!ready || !instance) return;
+    const apply = () => {
+      for (const [group, on] of Object.entries(shown) as [Group, boolean][]) {
+        for (const layer of GROUPS[group].layers) {
+          if (instance.getLayer(layer)) instance.setLayoutProperty(layer, "visibility", on ? "visible" : "none");
+        }
+      }
+    };
+    // o estilo pode estar recarregando; nesse caso aplica quando o mapa assentar
+    try {
+      apply();
+    } catch {
+      instance.once("idle", apply);
     }
   }, [ready, shown]);
 
@@ -295,7 +331,7 @@ export function Map({ data, flood, health, transit, schools, hotspots, point, on
   return (
     <>
       <div ref={container} className="map" />
-      <div className="absolute bottom-8 right-3 z-10 hidden w-60 rounded-2xl border border-white/10 bg-slate-950/90 p-3 text-xs shadow-2xl backdrop-blur md:block">
+      <div className="absolute bottom-8 right-3 z-20 hidden w-60 rounded-2xl border border-white/10 bg-slate-950/90 p-3 text-xs shadow-2xl backdrop-blur md:block">
         {(Object.keys(GROUPS) as Group[]).map((group) => (
           <label key={group} className="flex items-center gap-2 py-1 font-medium">
             <input type="checkbox" checked={shown[group]} onChange={(e) => setShown({ ...shown, [group]: e.target.checked })} />
