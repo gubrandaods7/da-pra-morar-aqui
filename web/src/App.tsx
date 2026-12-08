@@ -215,7 +215,7 @@ export function App() {
         </aside>
       )}
 
-      {about && <About data={sources.data} onClose={() => setAbout(false)} />}
+      {about && <About onClose={() => setAbout(false)} />}
     </main>
   );
 }
@@ -891,23 +891,37 @@ function HealthDetail({ health, point }: { health: Health; point: LngLat }) {
   );
 }
 
-function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
+function About({ onClose }: { onClose: () => void }) {
+  const sources: [string, string][] = [
+    ["Celular e veículos", "boletins de roubo e furto da Polícia (SSP-SP), 2026"],
+    ["Trânsito", "acidentes com vítima do Detran-SP, últimos 12 meses"],
+    ["Alagamento", "ocorrências da Defesa Civil"],
+    ["Transporte, bicicleta, escolas e lazer", "Prefeitura de São Paulo (GeoSampa)"],
+    ["Saúde", "unidades do SUS (Ministério da Saúde)"],
+    ["Faculdades", "Ministério da Educação (INEP)"],
+    ["Quem mora", "Censo 2022 do IBGE"],
+  ];
   return (
     <div className={`${panel} absolute right-3 top-14 z-30 w-[min(380px,calc(100%-1.5rem))] p-4 text-sm`}>
       <h2 className="mb-2 text-base font-semibold">Como funciona</h2>
-      <p className="mb-2 text-muted">
-        Cada tema compara o endereço com a mediana dos locais da cidade. Clique num tema para ver o detalhe e a fonte.
-      </p>
-      <ul className="mb-3 list-disc space-y-0.5 pl-5 text-muted">
-        <li>Celular: boletins de roubo e furto da SSP-SP{data && `, ${data.period[0]} a ${data.period[1]}`}.</li>
-        <li>Trânsito: acidentes com vítima do Infosiga (Detran-SP), últimos 12 meses.</li>
-        <li>Alagamento: ocorrências da Defesa Civil no GeoSampa.</li>
-        <li>Transporte, escolas e lazer: camadas do GeoSampa (Prefeitura).</li>
-        <li>Saúde: CNES (Ministério da Saúde), unidades que atendem pelo SUS.</li>
-        <li>Faculdades: Censo da Educação Superior (INEP), endereço da sede.</li>
-        <li>Limite do município: IBGE. Os dados cobrem só a cidade de São Paulo.</li>
+      <ol className="mb-3 list-decimal space-y-1 pl-5 text-muted">
+        <li>Busque um endereço ou clique no mapa.</li>
+        <li>Cada cartão compara o entorno com o resto da cidade: verde é melhor que o comum, laranja pede atenção.</li>
+        <li>Clique num cartão para ver os detalhes. O mapa passa a mostrar só aquele tema.</li>
+        <li>Use o raio para olhar mais perto ou mais longe.</li>
+      </ol>
+      <p className="mb-1 font-medium">De onde vêm os dados</p>
+      <ul className="mb-3 space-y-0.5 text-muted">
+        {sources.map(([topic, source]) => (
+          <li key={topic}>
+            <span className="text-ink">{topic}:</span> {source}
+          </li>
+        ))}
       </ul>
-      <p className="text-faint">Registros sem coordenada ficam de fora. Distâncias em linha reta.</p>
+      <p className="text-faint">
+        Só a cidade de São Paulo. Tudo vem de dados públicos oficiais. Distâncias são em linha reta, e ocorrências
+        mostram o que foi registrado: use como ponto de partida e visite o lugar.
+      </p>
       <button onClick={onClose} className="mt-3 rounded-lg border border-line px-3 py-1 hover:bg-raised">Fechar</button>
     </div>
   );
