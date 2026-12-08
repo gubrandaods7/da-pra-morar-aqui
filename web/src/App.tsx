@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, Bike as BikeIcon, TreeDeciduous, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  ArrowLeft, Bike as BikeIcon, Check, Map as MapIcon, TreeDeciduous, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
   TrainFront, Trees, University, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import {
   transit, type Accidents, type Boundary, type Colleges, type Data, type Flood, type Health, type Leisure,
   type Bike, type Census, type LngLat, type StreetTrees, type Place, type Schools, type Transit, type Vehicles,
 } from "./data";
-import { Map, type Group } from "./Map";
+import { Map, type Base, type Group } from "./Map";
 
 const panel = "rounded-2xl border border-line bg-panel shadow-2xl backdrop-blur";
 const fmt = (n: number) => n.toLocaleString("pt-BR");
@@ -48,6 +48,18 @@ function useTheme() {
   return [theme, setTheme] as const;
 }
 
+function useBase() {
+  const [base, setBase] = useState<Base>(() => (localStorage.getItem("base") as Base) || "map");
+  useEffect(() => localStorage.setItem("base", base), [base]);
+  return [base, setBase] as const;
+}
+
+const BASES: { id: Base; label: string; hint: string }[] = [
+  { id: "map", label: "Mapa", hint: "Claro ou escuro, conforme o tema" },
+  { id: "streets", label: "Ruas", hint: "Colorido, com parques e água" },
+  { id: "satellite", label: "Satélite", hint: "Fotos aéreas" },
+];
+
 interface Sources {
   data: Data | null;
   health: Health | null;
@@ -81,6 +93,8 @@ export function App() {
   };
   const boundary = useData<Boundary>("limite");
   const [theme, setTheme] = useTheme();
+  const [base, setBase] = useBase();
+  const [baseMenu, setBaseMenu] = useState(false);
   const [place, setPlace] = useState<Place | null>(fromUrl);
   const [hotspots, setHotspots] = useState(true);
   const [radius, setRadius] = useState(500);
@@ -148,8 +162,9 @@ export function App() {
   return (
     <main className="relative h-full overflow-hidden">
       <Map
-        key={theme}
+        key={`${theme}-${base}`}
         theme={theme}
+        base={base}
         data={sources.data}
         flood={sources.flood}
         crashes={sources.crashes}
@@ -170,6 +185,36 @@ export function App() {
       />
 
       <div className="absolute right-14 top-3 z-20 flex gap-2">
+        <div className="relative">
+          <button
+            onClick={() => setBaseMenu(!baseMenu)}
+            aria-expanded={baseMenu}
+            aria-label="Escolher o fundo do mapa"
+            className={`${panel} flex h-9 items-center gap-2 px-3 text-sm text-muted hover:text-ink`}
+          >
+            <MapIcon size={16} aria-hidden /> {BASES.find((b) => b.id === base)!.label}
+          </button>
+          {baseMenu && (
+            <div className={`${panel} absolute right-0 top-11 w-56 p-1 text-sm`}>
+              {BASES.map((b) => (
+                <button
+                  key={b.id}
+                  onClick={() => {
+                    setBase(b.id);
+                    setBaseMenu(false);
+                  }}
+                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
+                >
+                  <Check size={14} className={`mt-0.5 shrink-0 ${base === b.id ? "text-accent" : "invisible"}`} aria-hidden />
+                  <span>
+                    <span className="block text-ink">{b.label}</span>
+                    <span className="block text-xs text-faint">{b.hint}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           aria-label={theme === "dark" ? "Usar modo claro" : "Usar modo escuro"}

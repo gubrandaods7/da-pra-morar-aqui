@@ -141,14 +141,36 @@ function badge(kind: Kind) {
 }
 
 export type Theme = "light" | "dark";
-// cores do que o mapa desenha por conta própria, por tema
-const LOOK = {
-  dark: { style: "https://tiles.openfreemap.org/styles/dark", text: "#e2e8f0", halo: "#0b0f14", park: "#bbf7d0", shade: "#020617", shadeOpacity: 0.6, edge: "#e2e8f0" },
-  light: { style: "https://tiles.openfreemap.org/styles/positron", text: "#1e293b", halo: "#ffffff", park: "#166534", shade: "#334155", shadeOpacity: 0.28, edge: "#334155" },
+/** Fundo do mapa: "map" segue o tema claro/escuro. */
+export type Base = "map" | "streets" | "satellite";
+
+// fotos de satélite (Esri World Imagery); as fontes dos rótulos vêm do OpenFreeMap
+const SATELLITE: maplibregl.StyleSpecification = {
+  version: 8,
+  glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  sources: {
+    satellite: {
+      type: "raster",
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: "Imagens © Esri, Maxar, Earthstar Geographics",
+    },
+  },
+  layers: [{ id: "satellite", type: "raster", source: "satellite" }],
 };
 
+// cores do que o mapa desenha por conta própria, por fundo
+const LOOK = {
+  dark: { style: "https://tiles.openfreemap.org/styles/dark" as string | maplibregl.StyleSpecification, text: "#e2e8f0", halo: "#0b0f14", park: "#bbf7d0", shade: "#020617", shadeOpacity: 0.6, edge: "#e2e8f0", fillOpacity: 0.5 },
+  light: { style: "https://tiles.openfreemap.org/styles/positron", text: "#1e293b", halo: "#ffffff", park: "#166534", shade: "#334155", shadeOpacity: 0.28, edge: "#334155", fillOpacity: 0.55 },
+  streets: { style: "https://tiles.openfreemap.org/styles/liberty", text: "#1e293b", halo: "#ffffff", park: "#166534", shade: "#334155", shadeOpacity: 0.3, edge: "#334155", fillOpacity: 0.55 },
+  satellite: { style: SATELLITE, text: "#ffffff", halo: "#0b0f14", park: "#bbf7d0", shade: "#020617", shadeOpacity: 0.5, edge: "#fde047", fillOpacity: 0.45 },
+};
+type Look = keyof typeof LOOK;
+
 // ícone com nome que aparece ao aproximar
-const places = (labelZoom: number, overlap: boolean, theme: Theme): Omit<maplibregl.SymbolLayerSpecification, "id" | "source"> => ({
+const places = (labelZoom: number, overlap: boolean, look: Look): Omit<maplibregl.SymbolLayerSpecification, "id" | "source"> => ({
   type: "symbol",
   layout: {
     "icon-image": ["concat", "icon-", ["get", "kind"]],
@@ -162,7 +184,7 @@ const places = (labelZoom: number, overlap: boolean, theme: Theme): Omit<maplibr
     "text-anchor": "top",
     "text-optional": true,
   },
-  paint: { "text-color": LOOK[theme].text, "text-halo-color": LOOK[theme].halo, "text-halo-width": 1.5 },
+  paint: { "text-color": LOOK[look].text, "text-halo-color": LOOK[look].halo, "text-halo-width": 1.5 },
 });
 
 /** Botão que volta o mapa para o endereço analisado. */
@@ -191,6 +213,7 @@ class RecenterControl implements maplibregl.IControl {
 
 interface Props {
   theme: Theme;
+  base: Base;
   data: Data | null;
   flood: Flood | null;
   crashes: Accidents | null;
@@ -211,7 +234,8 @@ interface Props {
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ theme, data, flood, crashes, leisure, colleges, health, transit, schools, cars, bike, trees, focus, boundary, hotspots, radius, point, onPick }: Props) {
+export function Map({ theme, base, data, flood, crashes, leisure, colleges, health, transit, schools, cars, bike, trees, focus, boundary, hotspots, radius, point, onPick }: Props) {
+  const look: Look = base === "map" ? theme : base;
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -238,7 +262,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
   useEffect(() => {
     const instance = new maplibregl.Map({
       container: container.current!,
-      style: LOOK[theme].style,
+      style: LOOK[look].style,
       center: [-46.6333, -23.5505],
       zoom: 11,
     });
@@ -311,14 +335,14 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         type: "fill",
         source: "boundary",
         filter: ["==", ["get", "part"], "outside"],
-        paint: { "fill-color": LOOK[theme].shade, "fill-opacity": LOOK[theme].shadeOpacity },
+        paint: { "fill-color": LOOK[look].shade, "fill-opacity": LOOK[look].shadeOpacity },
       });
       instance.addLayer({
         id: "boundary-line",
         type: "line",
         source: "boundary",
         filter: ["==", ["get", "part"], "outside"],
-        paint: { "line-color": LOOK[theme].edge, "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
+        paint: { "line-color": LOOK[look].edge, "line-width": look === "satellite" ? 2.5 : 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
       for (const id of ["sectors", "trees", "parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
@@ -328,14 +352,14 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         id: "sectors-fill",
         type: "fill",
         source: "sectors",
-        paint: { "fill-color": DENSITY_COLOR, "fill-opacity": theme === "dark" ? 0.5 : 0.55 },
+        paint: { "fill-color": DENSITY_COLOR, "fill-opacity": LOOK[look].fillOpacity },
       });
       instance.addLayer({
         id: "sectors-line",
         type: "line",
         source: "sectors",
         minzoom: 14,
-        paint: { "line-color": LOOK[theme].halo, "line-width": 0.5, "line-opacity": 0.6 },
+        paint: { "line-color": LOOK[look].halo, "line-width": 0.5, "line-opacity": 0.6 },
       });
       instance.addLayer({
         id: "parks-fill",
@@ -355,7 +379,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         source: "parks",
         minzoom: 13,
         layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
-        paint: { "text-color": LOOK[theme].park, "text-halo-color": LOOK[theme].halo, "text-halo-width": 1.5 },
+        paint: { "text-color": LOOK[look].park, "text-halo-color": LOOK[look].halo, "text-halo-width": 1.5 },
       });
       instance.addLayer({
         id: "bike-lanes",
@@ -472,13 +496,13 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
           "icon-padding": 0,
         },
       });
-      instance.addLayer({ id: "leisure", source: "leisure", minzoom: 13, ...places(15.5, false, theme) });
-      instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false, theme) });
-      instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false, theme) });
-      instance.addLayer({ id: "racks", source: "racks", minzoom: 12, ...places(15, false, theme) });
-      instance.addLayer({ id: "stations", source: "stations", ...places(13, true, theme) });
+      instance.addLayer({ id: "leisure", source: "leisure", minzoom: 13, ...places(15.5, false, look) });
+      instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false, look) });
+      instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false, look) });
+      instance.addLayer({ id: "racks", source: "racks", minzoom: 12, ...places(15, false, look) });
+      instance.addLayer({ id: "stations", source: "stations", ...places(13, true, look) });
       // faculdades por cima dos outros ícones, um pouco maiores: são poucas e fáceis de perder
-      const college = places(13, true, theme);
+      const college = places(13, true, look);
       instance.addLayer({
         id: "colleges",
         source: "colleges",
