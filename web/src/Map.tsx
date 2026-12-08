@@ -83,6 +83,18 @@ const DENSITY_COLOR: maplibregl.ExpressionSpecification = [
   ...DENSITY.slice(0, -1).flatMap((b, i) => [b.upTo, DENSITY[i + 1].color]),
 ] as unknown as maplibregl.ExpressionSpecification;
 
+// faixas de árvores de calçada por célula de ~100 m
+const TREE_BANDS = [
+  { from: 5, color: "#bbf7d0", label: "5 a 10" },
+  { from: 11, color: "#4ade80", label: "11 a 20" },
+  { from: 21, color: "#16a34a", label: "21 a 35" },
+  { from: 36, color: "#14532d", label: "mais de 35" },
+];
+const TREE_COLOR: maplibregl.ExpressionSpecification = [
+  "step", ["get", "n"], "rgba(0,0,0,0)",
+  ...TREE_BANDS.flatMap((b) => [b.from, b.color]),
+] as unknown as maplibregl.ExpressionSpecification;
+
 interface Sectors {
   districts: string[];
   sectors: [density: number, people: number, district: number, rings: number[][]][];
@@ -326,22 +338,6 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         paint: { "line-color": LOOK[theme].halo, "line-width": 0.5, "line-opacity": 0.6 },
       });
       instance.addLayer({
-        id: "trees-heat",
-        type: "heatmap",
-        source: "trees",
-        paint: {
-          "heatmap-weight": ["interpolate", ["linear"], ["get", "n"], 0, 0, 25, 1],
-          "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 13, 1, 15, 1.6],
-          // células de ~100 m: o raio acompanha o zoom para virar uma mancha contínua, não uma grade de bolinhas
-          "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 2, 13, 12, 15, 48, 18, 380],
-          "heatmap-color": [
-            "interpolate", ["linear"], ["heatmap-density"],
-            0, "rgba(0,0,0,0)", 0.15, "rgba(187,247,208,0.5)", 0.4, "#86efac", 0.7, "#22c55e", 1, "#14532d",
-          ],
-          "heatmap-opacity": 0.75,
-        },
-      });
-      instance.addLayer({
         id: "parks-fill",
         type: "fill",
         source: "parks",
@@ -388,6 +384,18 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
           ],
           // o calor dá lugar aos pontos quando o mapa aproxima
           "heatmap-opacity": HEAT_FADE,
+        },
+      });
+      // cada célula de ~100 m vira um círculo do tamanho dela, colorido pela faixa de árvores
+      instance.addLayer({
+        id: "trees-heat",
+        type: "circle",
+        source: "trees",
+        paint: {
+          "circle-color": TREE_COLOR,
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 1.2, 15, 30, 18, 240],
+          "circle-blur": 0.5,
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.8, 16, 0.55],
         },
       });
       instance.addLayer({
@@ -876,6 +884,17 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
                             ))}
                           </div>
                         )}
+                        {group === "green" && (
+                          <div className="space-y-0.5">
+                            {TREE_BANDS.map((b) => (
+                              <div key={b.label} className="flex items-center gap-2 text-[11px] text-muted">
+                                <span className="h-2.5 w-2.5 rounded-full" style={{ background: b.color }} />
+                                {b.label}
+                              </div>
+                            ))}
+                            <p className="pt-0.5 text-[10px] text-faint">Árvores de calçada a cada ~100 m. Menos de 5 fica sem cor.</p>
+                          </div>
+                        )}
                         {group === "people" && (
                           <div className="space-y-0.5">
                             {DENSITY.map((b) => (
@@ -903,7 +922,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
                                     <Icon size={10} color="#0b0f14" strokeWidth={2.5} />
                                   </span>
                                 ) : kind === "arvore" ? (
-                                  <span className="h-2.5 w-4 rounded-sm" style={{ background: "linear-gradient(90deg, #bbf7d0, #22c55e, #14532d)" }} />
+                                  <span className="h-2.5 w-4 rounded-sm" style={{ background: "linear-gradient(90deg, #bbf7d0, #16a34a, #14532d)" }} />
                                 ) : (
                                   <span className="mx-0.5 h-2.5 w-2.5 rounded-full" style={{ background: color, boxShadow: kind === "alagamento" ? "0 0 0 1.5px #fff" : undefined }} />
                                 )}
