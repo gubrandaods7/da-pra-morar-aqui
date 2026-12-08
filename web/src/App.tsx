@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, Bike as BikeIcon, SlidersHorizontal, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  ArrowLeft, Bike as BikeIcon, Lock, SlidersHorizontal, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
   TrainFront, Trees, University, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -256,6 +256,8 @@ interface Topic {
   detail: (c: Ctx) => ReactNode;
   /** camadas do mapa que ficam visíveis com o card aberto */
   layers?: Group[];
+  /** risco que aconteceu de fato: sempre entra na nota, com peso fixo */
+  risk?: true;
 }
 
 /** 50 na mediana da cidade, perto de 100 bem mais perto, perto de 0 bem mais longe */
@@ -303,6 +305,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "security",
+    risk: true,
     layers: ["crime"],
     title: "Celular",
     icon: Shield,
@@ -315,6 +318,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "vehicles",
+    risk: true,
     layers: ["vehicles"],
     title: "Veículos",
     icon: Car,
@@ -327,6 +331,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "accidents",
+    risk: true,
     layers: ["traffic"],
     title: "Trânsito",
     icon: CarFront,
@@ -339,6 +344,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "flood",
+    risk: true,
     layers: ["flood"],
     title: "Alagamento",
     icon: Droplets,
@@ -430,11 +436,13 @@ const WEIGHT_LABELS = ["Não importa", "Pouco", "Importa", "Muito"];
 const BALANCED: Weights = {};
 const PRESETS: { label: string; weights: Weights }[] = [
   { label: "Equilibrado", weights: BALANCED },
-  { label: "Família", weights: { schools: 3, health: 3, leisure: 3, accidents: 3, colleges: 0, bike: 1 } },
-  { label: "Sem carro", weights: { transit: 3, bike: 3, vehicles: 0, accidents: 1 } },
-  { label: "Estudante", weights: { colleges: 3, transit: 3, bike: 2, schools: 0, vehicles: 1, health: 1 } },
+  { label: "Família", weights: { schools: 3, health: 3, leisure: 3, colleges: 0, bike: 1 } },
+  { label: "Sem carro", weights: { transit: 3, bike: 3, health: 2, leisure: 2 } },
+  { label: "Estudante", weights: { colleges: 3, transit: 3, bike: 2, schools: 0, health: 1 } },
 ];
-const weightOf = (weights: Weights, id: string): Weight => weights[id] ?? 2;
+const RISK_WEIGHT: Weight = 2;
+const weightOf = (weights: Weights, id: string): Weight =>
+  TOPICS.find((t) => t.id === id)?.risk ? RISK_WEIGHT : (weights[id] ?? 2);
 const sameWeights = (a: Weights, b: Weights) => TOPICS.every((t) => weightOf(a, t.id) === weightOf(b, t.id));
 
 function useWeights() {
@@ -501,7 +509,21 @@ function ScoreCard({ rows }: { rows: { topic: Topic; summary: Summary | null }[]
 
       {editing && (
         <div className="mt-3 border-t border-line pt-3">
-          <p className="mb-2 text-xs text-muted">O que importa para você?</p>
+          <p className="mb-1.5 flex items-center gap-1 text-xs text-muted">
+            <Lock size={11} aria-hidden /> Sempre contam
+          </p>
+          <ul className="mb-3 space-y-1">
+            {scored
+              .filter((r) => r.topic.risk)
+              .map(({ topic, summary }) => (
+                <li key={topic.id} className="flex items-center gap-2 text-xs">
+                  <topic.icon size={13} className="text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-ink">{topic.title}</span>
+                  <span className="w-6 text-right tabular-nums text-faint" title="Nota do tema">{summary!.score}</span>
+                </li>
+              ))}
+          </ul>
+          <p className="mb-2 text-xs text-muted">O que importa no seu dia a dia?</p>
           <div className="mb-3 flex flex-wrap gap-1">
             {PRESETS.map((p) => (
               <button
@@ -515,7 +537,7 @@ function ScoreCard({ rows }: { rows: { topic: Topic; summary: Summary | null }[]
             ))}
           </div>
           <ul className="space-y-1.5">
-            {scored.map(({ topic, summary }) => {
+            {scored.filter((r) => !r.topic.risk).map(({ topic, summary }) => {
               const w = weightOf(weights, topic.id);
               return (
                 <li key={topic.id} className="flex items-center gap-2 text-xs">
@@ -541,8 +563,9 @@ function ScoreCard({ rows }: { rows: { topic: Topic; summary: Summary | null }[]
             })}
           </ul>
           <p className="mt-2 text-[11px] leading-relaxed text-faint">
-            – não conta · ● pouco · ●● importa · ●●● muito. Cada tema vale 50 na mediana da cidade. Os pesos ficam salvos
-            neste navegador.
+            Segurança, trânsito e alagamento são o que de fato acontece por perto e entram com peso fixo. Nos outros: – não
+            conta · ● pouco · ●● importa · ●●● muito. Cada tema vale 50 na mediana da cidade. Os pesos ficam salvos neste
+            navegador.
           </p>
         </div>
       )}
