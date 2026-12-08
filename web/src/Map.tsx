@@ -1,7 +1,9 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef, useState } from "react";
+import { Ambulance, Baby, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { circle, SCHOOL_LABELS, visiblePoints, type Boundary, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -16,38 +18,62 @@ const feature = (coordinates: LngLat | [number, number], properties: Record<stri
   properties,
 });
 
-const COLORS = {
-  roubo: "#f43f5e",
-  furto: "#38bdf8",
-  alagamento: "#a78bfa",
-  saude: "#34d399",
-  metro: "#e879f9",
-  trem: "#fb923c",
-  terminal: "#facc15",
-  onibus: "#cbd5e1",
-  publica: "#60a5fa",
-  infantil: "#2dd4bf",
-  particular: "#f472b6",
+type Kind =
+  | "roubo" | "furto" | "alagamento"
+  | "ubs" | "hospital" | "urgencia"
+  | "publica" | "infantil" | "particular"
+  | "metro" | "trem" | "terminal" | "onibus";
+type Group = "crime" | "flood" | "health" | "schools" | "transit";
+
+// cada item da legenda: lugares viram ícones, ocorrências continuam pontos
+const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean }> = {
+  roubo: { group: "crime", label: "Roubo", color: "#f43f5e", Icon: Smartphone, place: false },
+  furto: { group: "crime", label: "Furto", color: "#38bdf8", Icon: Smartphone, place: false },
+  alagamento: { group: "flood", label: "Ocorrência", color: "#a78bfa", Icon: Droplets, place: false },
+  ubs: { group: "health", label: "UBS", color: "#34d399", Icon: Stethoscope, place: true },
+  hospital: { group: "health", label: "Hospital", color: "#10b981", Icon: Hospital, place: true },
+  urgencia: { group: "health", label: "Pronto atend.", color: "#6ee7b7", Icon: Ambulance, place: true },
+  publica: { group: "schools", label: "Pública", color: "#60a5fa", Icon: School, place: true },
+  infantil: { group: "schools", label: "Infantil", color: "#2dd4bf", Icon: Baby, place: true },
+  particular: { group: "schools", label: "Particular", color: "#f472b6", Icon: GraduationCap, place: true },
+  metro: { group: "transit", label: "Metrô", color: "#e879f9", Icon: TrainFrontTunnel, place: true },
+  trem: { group: "transit", label: "Trem", color: "#fb923c", Icon: TrainFront, place: true },
+  terminal: { group: "transit", label: "Terminal", color: "#facc15", Icon: BusFront, place: true },
+  onibus: { group: "transit", label: "Ponto de ônibus", color: "#cbd5e1", Icon: Bus, place: true },
+};
+const KINDS = Object.keys(ITEMS) as Kind[];
+const HEAT_FADE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 12.5, 0.75, 14, 0];
+
+const GROUPS: Record<Group, { label: string; source: string }> = {
+  crime: { label: "Celular roubado ou furtado", source: "SSP-SP" },
+  flood: { label: "Alagamento", source: "Defesa Civil" },
+  health: { label: "Saúde pública", source: "CNES" },
+  schools: { label: "Escolas", source: "GeoSampa" },
+  transit: { label: "Transporte", source: "GeoSampa" },
 };
 
-// grupos que a legenda liga e desliga, e as camadas de cada um
-const GROUPS = {
-  crime: { label: "Roubo e furto de celular", layers: ["heat", "thefts"] },
-  flood: { label: "Alagamento", layers: ["floods"] },
-  health: { label: "Saúde pública", layers: ["health", "health-label"] },
-  schools: { label: "Escolas", layers: ["schools", "schools-label"] },
-  transit: { label: "Transporte", layers: ["stops", "stations", "stations-label"] },
-} as const;
-type Group = keyof typeof GROUPS;
+// desenha o ícone do lucide dentro de um círculo colorido, em resolução dobrada
+function badge(kind: Kind) {
+  const { color, Icon } = ITEMS[kind];
+  const glyph = renderToStaticMarkup(createElement(Icon, { size: 16, x: 6, y: 6, color: "#0b0f14", strokeWidth: 2.25 }));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12.5" fill="${color}" stroke="#0b0f14" stroke-width="2"/>${glyph}</svg>`;
+  const image = new Image(56, 56);
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return image.decode().then(() => image);
+}
 
-const label = (field: string, minzoom: number): Omit<maplibregl.SymbolLayerSpecification, "id" | "source"> => ({
+// ícone com nome que aparece ao aproximar
+const places = (labelZoom: number, overlap: boolean): Omit<maplibregl.SymbolLayerSpecification, "id" | "source"> => ({
   type: "symbol",
-  minzoom,
   layout: {
-    "text-field": ["get", field],
+    "icon-image": ["concat", "icon-", ["get", "kind"]],
+    "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.55, 15, 0.9, 17, 1],
+    "icon-allow-overlap": overlap,
+    "icon-padding": 1,
+    "text-field": ["step", ["zoom"], "", labelZoom, ["get", "name"]],
     "text-font": ["Noto Sans Regular"],
     "text-size": 11,
-    "text-offset": [0, 1.2],
+    "text-offset": [0, 1.3],
     "text-anchor": "top",
     "text-optional": true,
   },
@@ -73,7 +99,9 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
   const pick = useRef(onPick);
   pick.current = onPick;
   const [ready, setReady] = useState(false);
-  const [shown, setShown] = useState<Record<Group, boolean>>({ crime: true, flood: true, health: true, schools: true, transit: true });
+  const [off, setOff] = useState<Set<Kind>>(new Set());
+  const [open, setOpen] = useState(true);
+  const [heatOnly, setHeatOnly] = useState(false);
 
   useEffect(() => {
     const instance = new maplibregl.Map({
@@ -84,7 +112,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
     });
     instance.addControl(new maplibregl.NavigationControl(), "top-right");
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
-    const interactive = ["thefts", "floods", "health", "schools", "stations", "stops"];
+    const interactive = ["thefts", "floods", "health", "schools", "stations", "stops", "stops-icon"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
@@ -98,7 +126,10 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
       popup.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(instance);
     });
 
-    instance.on("load", () => {
+    instance.on("load", async () => {
+      const icons = KINDS.filter((kind) => ITEMS[kind].place);
+      const images = await Promise.all(icons.map(badge));
+      icons.forEach((kind, i) => instance.addImage(`icon-${kind}`, images[i], { pixelRatio: 2 }));
       // fora do município fica escurecido: os dados cobrem só a capital
       instance.addSource("boundary", { type: "geojson", data: collection([]) });
       instance.addLayer({
@@ -126,13 +157,13 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
         paint: {
           "heatmap-weight": ["interpolate", ["linear"], ["get", "n"], 1, 0.02, 40, 1],
           "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 1],
-          "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 6, 14, 18],
+          "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 6, 14, 18, 17, 45],
           "heatmap-color": [
             "interpolate", ["linear"], ["heatmap-density"],
             0, "rgba(0,0,0,0)", 0.2, "#1e3a8a", 0.45, "#7c3aed", 0.7, "#f43f5e", 1, "#fde047",
           ],
           // o calor dá lugar aos pontos quando o mapa aproxima
-          "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 12.5, 0.75, 14, 0],
+          "heatmap-opacity": HEAT_FADE,
         },
       });
       instance.addLayer({
@@ -141,7 +172,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
         source: "thefts",
         minzoom: 12.5,
         paint: {
-          "circle-color": ["case", [">=", ["get", "r"], ["get", "f"]], COLORS.roubo, COLORS.furto],
+          "circle-color": ["case", [">=", ["get", "r"], ["get", "f"]], ITEMS.roubo.color, ITEMS.furto.color],
           "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 3, 10, 12],
           "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.5, 0.85],
           "circle-stroke-color": "#0b0f14",
@@ -153,7 +184,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
         type: "circle",
         source: "floods",
         paint: {
-          "circle-color": COLORS.alagamento,
+          "circle-color": ITEMS.alagamento.color,
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 15, 7],
           "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 1.5,
@@ -164,50 +195,28 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
         type: "circle",
         source: "stops",
         minzoom: 14,
+        maxzoom: 15.5,
         paint: {
-          "circle-color": COLORS.onibus,
+          "circle-color": ITEMS.onibus.color,
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 1.5, 17, 4],
           "circle-opacity": 0.8,
         },
       });
+      // de perto, cada ponto vira o ícone de ônibus
       instance.addLayer({
-        id: "stations",
-        type: "circle",
-        source: "stations",
-        paint: {
-          "circle-color": ["match", ["get", "kind"], "metro", COLORS.metro, "trem", COLORS.trem, COLORS.terminal],
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 15, 8],
-          "circle-stroke-color": "#0b0f14",
-          "circle-stroke-width": 2,
+        id: "stops-icon",
+        type: "symbol",
+        source: "stops",
+        minzoom: 15.5,
+        layout: {
+          "icon-image": "icon-onibus",
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 15.5, 0.5, 18, 0.75],
+          "icon-padding": 0,
         },
       });
-      instance.addLayer({ id: "stations-label", source: "stations", ...label("name", 13) });
-      instance.addLayer({
-        id: "health",
-        type: "circle",
-        source: "health",
-        minzoom: 11.5,
-        paint: {
-          "circle-color": COLORS.saude,
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 3, 15, 6],
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 1,
-        },
-      });
-      instance.addLayer({ id: "health-label", source: "health", ...label("name", 14.5) });
-      instance.addLayer({
-        id: "schools",
-        type: "circle",
-        source: "schools",
-        minzoom: 12.5,
-        paint: {
-          "circle-color": ["match", ["get", "kind"], "publica", COLORS.publica, "infantil", COLORS.infantil, COLORS.particular],
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 16, 5.5],
-          "circle-stroke-color": "#0b0f14",
-          "circle-stroke-width": 1,
-        },
-      });
-      instance.addLayer({ id: "schools-label", source: "schools", ...label("name", 15.5) });
+      instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false) });
+      instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false) });
+      instance.addLayer({ id: "stations", source: "stations", ...places(13, true) });
       instance.addLayer({
         id: "area",
         type: "line",
@@ -230,16 +239,19 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
     if (!ready || !data) return;
     setSource(
       "thefts",
-      visiblePoints(data, hotspots).map(([lon, lat, r, f]) =>
-        feature([lon, lat], {
+      visiblePoints(data, hotspots).flatMap(([lon, lat, r0, f0]) => {
+        const r = off.has("roubo") ? 0 : r0;
+        const f = off.has("furto") ? 0 : f0;
+        if (!r && !f) return [];
+        return feature([lon, lat], {
           n: r + f,
           r,
           f,
           tip: [r && `${r} ${r > 1 ? "roubos" : "roubo"}`, f && `${f} ${f > 1 ? "furtos" : "furto"}`].filter(Boolean).join(" e ") + " neste ponto",
-        }),
-      ),
+        });
+      }),
     );
-  }, [ready, data, hotspots]);
+  }, [ready, data, hotspots, off]);
 
   useEffect(() => {
     if (!ready || !flood) return;
@@ -253,7 +265,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
       "health",
       health.places
         .filter((p) => p[3])
-        .map(([lon, lat, kind, , name]) => feature([lon, lat], { name, tip: `${kinds[kind]}: ${name}` })),
+        .map(([lon, lat, kind, , name]) => feature([lon, lat], { kind, name, tip: `${kinds[kind]}: ${name}` })),
     );
   }, [ready, health]);
 
@@ -295,10 +307,20 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
     const instance = map.current;
     if (!ready || !instance) return;
     const apply = () => {
-      for (const [group, on] of Object.entries(shown) as [Group, boolean][]) {
-        for (const layer of GROUPS[group].layers) {
-          if (instance.getLayer(layer)) instance.setLayoutProperty(layer, "visibility", on ? "visible" : "none");
-        }
+      const visible = (layer: string, on: boolean) =>
+        instance.getLayer(layer) && instance.setLayoutProperty(layer, "visibility", on ? "visible" : "none");
+      visible("floods", !off.has("alagamento"));
+      visible("stops", !off.has("onibus"));
+      visible("stops-icon", !off.has("onibus"));
+      const crime = !(off.has("roubo") && off.has("furto"));
+      visible("heat", crime);
+      visible("thefts", crime && !heatOnly);
+      // no modo calor a mancha fica em qualquer zoom; no modo pontos ela cede lugar aos boletins
+      instance.setLayerZoomRange("heat", 0, heatOnly ? 24 : 15);
+      instance.setPaintProperty("heat", "heatmap-opacity", heatOnly ? 0.8 : HEAT_FADE);
+      for (const layer of ["stations", "health", "schools"]) {
+        const kinds = KINDS.filter((kind) => !off.has(kind));
+        if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
       }
     };
     // o estilo pode estar recarregando; nesse caso aplica quando o mapa assentar
@@ -307,7 +329,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
     } catch {
       instance.once("idle", apply);
     }
-  }, [ready, shown]);
+  }, [ready, off, heatOnly]);
 
   useEffect(() => {
     if (!ready || !data) return;
@@ -324,34 +346,115 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
     });
   }, [ready, data, point]);
 
-  const dot = (color: string, ring = false) => (
-    <span className="inline-block h-3 w-3 rounded-full" style={{ background: color, boxShadow: ring ? "0 0 0 1.5px #fff" : undefined }} />
-  );
+  const toggle = (kind: Kind) => {
+    const next = new Set(off);
+    if (next.has(kind)) next.delete(kind);
+    else next.add(kind);
+    setOff(next);
+  };
+  const toggleGroup = (kinds: Kind[], allOn: boolean) => {
+    const next = new Set(off);
+    for (const kind of kinds) {
+      if (allOn) next.add(kind);
+      else next.delete(kind);
+    }
+    setOff(next);
+  };
+
+  // quantos itens de cada tipo existem nos dados, para a dica da legenda
+  const counts = useMemo(() => {
+    const result: Partial<Record<Kind, number>> = {};
+    const add = (kind: Kind, n = 1) => (result[kind] = (result[kind] ?? 0) + n);
+    data?.points.forEach((p) => {
+      add("roubo", p[2]);
+      add("furto", p[3]);
+    });
+    if (flood) result.alagamento = flood.points.length;
+    health?.places.filter((p) => p[3]).forEach((p) => add(p[2]));
+    schools?.schools.forEach((p) => add(p[2]));
+    transit?.stations.forEach((p) => add(p[2]));
+    if (transit) result.onibus = transit.stops.length;
+    return result;
+  }, [data, flood, health, schools, transit]);
 
   return (
     <>
       <div ref={container} className="map" />
-      <div className="absolute bottom-8 right-3 z-20 hidden w-60 rounded-2xl border border-white/10 bg-slate-950/90 p-3 text-xs shadow-2xl backdrop-blur md:block">
-        {(Object.keys(GROUPS) as Group[]).map((group) => (
-          <label key={group} className="flex items-center gap-2 py-1 font-medium">
-            <input type="checkbox" checked={shown[group]} onChange={(e) => setShown({ ...shown, [group]: e.target.checked })} />
-            {GROUPS[group].label}
-          </label>
-        ))}
-        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-slate-300">
-          <span className="flex items-center gap-2">{dot(COLORS.roubo)} Roubo</span>
-          <span className="flex items-center gap-2">{dot(COLORS.furto)} Furto</span>
-          <span className="flex items-center gap-2">{dot(COLORS.alagamento, true)} Alagamento</span>
-          <span className="flex items-center gap-2">{dot(COLORS.saude, true)} Saúde</span>
-          <span className="flex items-center gap-2">{dot(COLORS.publica)} Escola pública</span>
-          <span className="flex items-center gap-2">{dot(COLORS.infantil)} Infantil pública</span>
-          <span className="flex items-center gap-2">{dot(COLORS.particular)} Particular</span>
-          <span className="flex items-center gap-2">{dot(COLORS.metro)} Metrô</span>
-          <span className="flex items-center gap-2">{dot(COLORS.trem)} Trem</span>
-          <span className="flex items-center gap-2">{dot(COLORS.terminal)} Terminal</span>
-          <span className="flex items-center gap-2">{dot(COLORS.onibus)} Ponto de ônibus</span>
-        </div>
-        <p className="mt-2 text-slate-500">Aproxime para ver cada boletim. Passe o mouse num ponto para detalhes.</p>
+      <div className="absolute bottom-8 right-3 z-20 hidden w-72 overflow-hidden rounded-2xl border border-white/10 bg-slate-950/90 text-xs shadow-2xl backdrop-blur md:block">
+        <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2.5 font-semibold text-slate-100 hover:bg-white/5">
+          <Layers size={15} className="text-emerald-400" />
+          Camadas
+          <span className="ml-auto font-normal text-slate-500">{KINDS.length - off.size} de {KINDS.length}</span>
+          <ChevronDown size={15} className={`text-slate-400 transition-transform ${open ? "" : "-rotate-90"}`} />
+        </button>
+        {open && (
+          <div className="max-h-[calc(100vh-12rem)] space-y-3 overflow-y-auto border-t border-white/10 px-3 pb-3 pt-2.5">
+            {(Object.keys(GROUPS) as Group[]).map((group) => {
+              const kinds = KINDS.filter((kind) => ITEMS[kind].group === group);
+              const on = kinds.filter((kind) => !off.has(kind)).length;
+              return (
+                <section key={group}>
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <span className="font-medium text-slate-200">{GROUPS[group].label}</span>
+                    <span className="text-[10px] uppercase tracking-wide text-slate-500">{GROUPS[group].source}</span>
+                    <button
+                      role="switch"
+                      aria-checked={on > 0}
+                      aria-label={`Mostrar ${GROUPS[group].label}`}
+                      onClick={() => toggleGroup(kinds, on === kinds.length)}
+                      className={`relative ml-auto h-4 w-7 shrink-0 rounded-full transition-colors ${on === 0 ? "bg-slate-700" : on === kinds.length ? "bg-emerald-500" : "bg-emerald-500/50"}`}
+                    >
+                      <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
+                    </button>
+                  </div>
+                  {group === "crime" && (
+                    <div className="mb-1.5 grid grid-cols-2 rounded-lg bg-white/5 p-0.5 text-[11px]">
+                      {[false, true].map((mode) => (
+                        <button
+                          key={String(mode)}
+                          onClick={() => setHeatOnly(mode)}
+                          aria-pressed={heatOnly === mode}
+                          className={`rounded-md py-1 transition ${heatOnly === mode ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-200"}`}
+                        >
+                          {mode ? "Mapa de calor" : "Cada boletim"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {kinds.map((kind) => {
+                      const { label, color, Icon, place } = ITEMS[kind];
+                      const hidden = off.has(kind);
+                      return (
+                        <button
+                          key={kind}
+                          onClick={() => toggle(kind)}
+                          title={counts[kind] != null ? `${counts[kind].toLocaleString("pt-BR")} no mapa` : undefined}
+                          aria-pressed={!hidden}
+                          className={`flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2 transition ${hidden ? "border-white/5 text-slate-500 opacity-60" : "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"}`}
+                        >
+                          {place ? (
+                            <span className="grid h-5 w-5 place-items-center rounded-full" style={{ background: hidden ? "#334155" : color }}>
+                              <Icon size={12} color="#0b0f14" strokeWidth={2.25} />
+                            </span>
+                          ) : (
+                            <span className="grid h-5 w-5 place-items-center">
+                              <span className="h-2.5 w-2.5 rounded-full" style={{ background: hidden ? "#334155" : color, boxShadow: kind === "alagamento" ? "0 0 0 1.5px #fff" : undefined }} />
+                            </span>
+                          )}
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+            <p className="border-t border-white/10 pt-2 text-slate-500">
+              Boletins e pontos de ônibus aparecem ao aproximar; de perto, os pontos viram ícones. Passe o mouse num ícone para detalhes.
+            </p>
+          </div>
+        )}
       </div>
     </>
   );
