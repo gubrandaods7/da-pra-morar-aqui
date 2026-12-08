@@ -2,7 +2,11 @@
 
 Raio-x do entorno de um endereço em São Paulo, feito com dados públicos.
 
-**Status:** primeiro mapa (roubo e furto de celular num raio de 500 m), rodando localmente.
+**Acesse:** https://gubrandaods7.github.io/da-pra-morar-aqui/
+
+Digite um endereço e veja transporte, segurança, escolas, saúde, lazer, árvores e quem mora no entorno, comparados com o resto da cidade.
+
+**Status:** no ar pelo GitHub Pages; cada push na `main` publica de novo (`.github/workflows/pages.yml`).
 
 Stack: Python (pandas, SciPy), TypeScript, React, Tailwind CSS, Vite, MapLibre GL.
 
