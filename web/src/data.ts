@@ -136,3 +136,30 @@ export function transit(t: Transit, point: LngLat) {
         : { text: "Depende de ônibus", color: "text-amber-300" };
   return { metro: nearest("metro"), trem: nearest("trem"), terminal: nearest("terminal"), stops, level };
 }
+
+export type SchoolKind = "publica" | "infantil" | "particular";
+export interface Schools {
+  countRadius: number;
+  median: Record<SchoolKind, { nearest: number; count: number }>;
+  schools: [lon: number, lat: number, kind: SchoolKind, name: string, network: string][];
+}
+
+export const SCHOOL_LABELS: Record<SchoolKind, string> = {
+  publica: "Escola pública (fundamental e médio)",
+  infantil: "Educação infantil pública",
+  particular: "Escola particular",
+};
+
+export function nearestSchools(data: Schools, point: LngLat) {
+  return (Object.keys(SCHOOL_LABELS) as SchoolKind[]).map((kind) => {
+    let best = { name: "", network: "", metres: Infinity };
+    let count = 0;
+    for (const s of data.schools) {
+      if (s[2] !== kind) continue;
+      const m = metres(point, s);
+      if (m <= data.countRadius) count++;
+      if (m < best.metres) best = { name: s[3], network: s[4], metres: m };
+    }
+    return { kind, label: SCHOOL_LABELS[kind], ...best, count, median: data.median[kind] };
+  });
+}

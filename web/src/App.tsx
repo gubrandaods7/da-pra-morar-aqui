@@ -1,6 +1,6 @@
 import { ArrowLeft, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { floods, geocode, nearestHealth, safety, transit, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
+import { floods, geocode, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -19,6 +19,7 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [flood, setFlood] = useState<Flood | null>(null);
   const [transitData, setTransit] = useState<Transit | null>(null);
+  const [schools, setSchools] = useState<Schools | null>(null);
   const [error, setError] = useState("");
   const [place, setPlace] = useState<Place | null>(fromUrl);
   const [hotspots, setHotspots] = useState(true);
@@ -51,6 +52,13 @@ export function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then(setTransit)
       .catch(() => setTransit(null));
+  }, []);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/escolas.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setSchools)
+      .catch(() => setSchools(null));
   }, []);
 
   function choose(next: Place | null) {
@@ -102,6 +110,7 @@ export function App() {
         flood={flood}
         health={health}
         transit={transitData}
+        schools={schools}
         hotspots={hotspots}
         point={place?.point ?? null}
         onPick={(point: LngLat) => choose({ point, label: "Ponto no mapa" })}
@@ -134,7 +143,7 @@ export function App() {
           </button>
           {form}
           {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} transit={transitData} flood={flood} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+          <Report data={data} schools={schools} transit={transitData} flood={flood} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
         </aside>
       )}
 
@@ -161,12 +170,13 @@ interface ReportProps {
   health: Health | null;
   flood: Flood | null;
   transit: Transit | null;
+  schools: Schools | null;
   place: Place;
   hotspots: boolean;
   onHotspots: (value: boolean) => void;
 }
 
-function Report({ data, transit: transitData, flood, health, place, hotspots, onHotspots }: ReportProps) {
+function Report({ data, schools, transit: transitData, flood, health, place, hotspots, onHotspots }: ReportProps) {
   const [copied, setCopied] = useState("");
   if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
   const s = safety(data, place.point, hotspots);
@@ -210,7 +220,9 @@ function Report({ data, transit: transitData, flood, health, place, hotspots, on
       <Card icon={TrainFront} title="Transporte">
         {transitData ? <TransitSummary data={transitData} point={place.point} /> : soon}
       </Card>
-      <Card icon={GraduationCap} title="Escolas">{soon}</Card>
+      <Card icon={GraduationCap} title="Escolas">
+        {schools ? <SchoolList data={schools} point={place.point} /> : soon}
+      </Card>
       <Card icon={HeartPulse} title="Saúde pública">
         {health ? <HealthList health={health} point={place.point} /> : soon}
       </Card>
@@ -229,6 +241,34 @@ function Report({ data, transit: transitData, flood, health, place, hotspots, on
         <Link2 size={16} aria-hidden /> {copied || "Copiar link"}
       </button>
     </div>
+  );
+}
+
+function SchoolList({ data, point }: { data: Schools; point: LngLat }) {
+  const km = `${data.countRadius / 1000} km`.replace(".", ",");
+  return (
+    <>
+      <ul className="space-y-2">
+        {nearestSchools(data, point).map((s) => (
+          <li key={s.kind} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <b>{s.label}</b>
+              <span className={s.metres <= s.median.nearest ? "text-emerald-300" : "text-amber-300"}>{distance(s.metres)}</span>
+            </div>
+            <div className="text-slate-400">
+              {s.name}
+              {s.network && s.kind !== "particular" && ` · ${s.network}`}
+            </div>
+            <div className="text-xs text-slate-500">
+              {s.count} a até {km} (mediana da cidade: {s.median.count}). Mais próxima, na mediana: {distance(s.median.nearest)}.
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        GeoSampa. Distância em linha reta. A matrícula na rede pública segue o zoneamento, não a escola mais próxima.
+      </p>
+    </>
   );
 }
 
@@ -322,6 +362,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Baixamos a planilha de celulares subtraídos da SSP-SP.</li>
         <li>Um script em Python filtra roubos e furtos da capital e agrega por coordenada.</li>
         <li>O navegador soma o que está dentro do raio escolhido.</li>
+        <li>Escolas: equipamentos de educação públicos e particulares do GeoSampa.</li>
         <li>Transporte: estações de metrô e trem, terminais e pontos de ônibus do GeoSampa.</li>
         <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>
         <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>

@@ -2,7 +2,7 @@ import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { circle, visiblePoints, type Data, type Flood, type Health, type LngLat, type Transit } from "./data";
+import { circle, SCHOOL_LABELS, visiblePoints, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -25,6 +25,9 @@ const COLORS = {
   trem: "#fb923c",
   terminal: "#facc15",
   onibus: "#cbd5e1",
+  publica: "#60a5fa",
+  infantil: "#2dd4bf",
+  particular: "#f472b6",
 };
 
 // grupos que a legenda liga e desliga, e as camadas de cada um
@@ -32,6 +35,7 @@ const GROUPS = {
   crime: { label: "Roubo e furto de celular", layers: ["heat", "thefts"] },
   flood: { label: "Alagamento", layers: ["floods"] },
   health: { label: "Saúde pública", layers: ["health", "health-label"] },
+  schools: { label: "Escolas", layers: ["schools", "schools-label"] },
   transit: { label: "Transporte", layers: ["stops", "stations", "stations-label"] },
 } as const;
 type Group = keyof typeof GROUPS;
@@ -55,19 +59,20 @@ interface Props {
   flood: Flood | null;
   health: Health | null;
   transit: Transit | null;
+  schools: Schools | null;
   hotspots: boolean;
   point: LngLat | null;
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ data, flood, health, transit, hotspots, point, onPick }: Props) {
+export function Map({ data, flood, health, transit, schools, hotspots, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
   const pick = useRef(onPick);
   pick.current = onPick;
   const [ready, setReady] = useState(false);
-  const [shown, setShown] = useState<Record<Group, boolean>>({ crime: true, flood: true, health: true, transit: true });
+  const [shown, setShown] = useState<Record<Group, boolean>>({ crime: true, flood: true, health: true, schools: true, transit: true });
 
   useEffect(() => {
     const instance = new maplibregl.Map({
@@ -78,7 +83,7 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
     });
     instance.addControl(new maplibregl.NavigationControl(), "top-right");
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
-    const interactive = ["thefts", "floods", "health", "stations", "stops"];
+    const interactive = ["thefts", "floods", "health", "schools", "stations", "stops"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
@@ -93,7 +98,7 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
     });
 
     instance.on("load", () => {
-      for (const id of ["thefts", "floods", "health", "stops", "stations", "area"]) {
+      for (const id of ["thefts", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       instance.addLayer({
@@ -174,6 +179,19 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
       });
       instance.addLayer({ id: "health-label", source: "health", ...label("name", 14.5) });
       instance.addLayer({
+        id: "schools",
+        type: "circle",
+        source: "schools",
+        minzoom: 12.5,
+        paint: {
+          "circle-color": ["match", ["get", "kind"], "publica", COLORS.publica, "infantil", COLORS.infantil, COLORS.particular],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 16, 5.5],
+          "circle-stroke-color": "#0b0f14",
+          "circle-stroke-width": 1,
+        },
+      });
+      instance.addLayer({ id: "schools-label", source: "schools", ...label("name", 15.5) });
+      instance.addLayer({
         id: "area",
         type: "line",
         source: "area",
@@ -221,6 +239,16 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
         .map(([lon, lat, kind, , name]) => feature([lon, lat], { name, tip: `${kinds[kind]}: ${name}` })),
     );
   }, [ready, health]);
+
+  useEffect(() => {
+    if (!ready || !schools) return;
+    setSource(
+      "schools",
+      schools.schools.map(([lon, lat, kind, name, network]) =>
+        feature([lon, lat], { kind, name, tip: `${SCHOOL_LABELS[kind]}: ${name}${network && kind !== "particular" ? ` (${network})` : ""}` }),
+      ),
+    );
+  }, [ready, schools]);
 
   useEffect(() => {
     if (!ready || !transit) return;
@@ -279,6 +307,9 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
           <span className="flex items-center gap-2">{dot(COLORS.furto)} Furto</span>
           <span className="flex items-center gap-2">{dot(COLORS.alagamento, true)} Alagamento</span>
           <span className="flex items-center gap-2">{dot(COLORS.saude, true)} Saúde</span>
+          <span className="flex items-center gap-2">{dot(COLORS.publica)} Escola pública</span>
+          <span className="flex items-center gap-2">{dot(COLORS.infantil)} Infantil pública</span>
+          <span className="flex items-center gap-2">{dot(COLORS.particular)} Particular</span>
           <span className="flex items-center gap-2">{dot(COLORS.metro)} Metrô</span>
           <span className="flex items-center gap-2">{dot(COLORS.trem)} Trem</span>
           <span className="flex items-center gap-2">{dot(COLORS.terminal)} Terminal</span>
