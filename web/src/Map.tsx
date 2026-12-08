@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Ambulance, Baby, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { Ambulance, Baby, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
@@ -59,19 +59,20 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   feira: { group: "shops", label: "Feira livre", color: "#bef264", Icon: Carrot, place: true },
 };
 const KINDS = Object.keys(ITEMS) as Kind[];
+const START_OFF: Kind[] = ["esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
 const HEAT_FADE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 12.5, 0.75, 14, 0];
 
-const GROUPS: Record<Group, { label: string; source: string }> = {
-  crime: { label: "Celular roubado ou furtado", source: "SSP-SP" },
-  traffic: { label: "Acidentes de trânsito", source: "Infosiga" },
-  flood: { label: "Alagamento", source: "Defesa Civil" },
-  health: { label: "Saúde pública", source: "CNES" },
-  schools: { label: "Escolas", source: "GeoSampa" },
-  transit: { label: "Transporte", source: "GeoSampa" },
-  colleges: { label: "Faculdades (sede)", source: "INEP" },
-  leisure: { label: "Parques e esporte", source: "GeoSampa" },
-  culture: { label: "Cultura", source: "GeoSampa" },
-  shops: { label: "Compras", source: "GeoSampa" },
+const GROUPS: Record<Group, { label: string; source: string; Icon?: LucideIcon }> = {
+  crime: { label: "Celular roubado ou furtado", source: "SSP-SP", Icon: Smartphone },
+  traffic: { label: "Acidentes de trânsito", source: "Infosiga", Icon: CarFront },
+  flood: { label: "Alagamento", source: "Defesa Civil", Icon: Droplets },
+  health: { label: "Saúde pública", source: "CNES", Icon: Stethoscope },
+  schools: { label: "Escolas", source: "GeoSampa", Icon: School },
+  transit: { label: "Transporte", source: "GeoSampa", Icon: TrainFront },
+  colleges: { label: "Faculdades (sede)", source: "INEP", Icon: University },
+  leisure: { label: "Parques e esporte", source: "GeoSampa", Icon: Trees },
+  culture: { label: "Cultura", source: "GeoSampa", Icon: Palette },
+  shops: { label: "Compras", source: "GeoSampa", Icon: ShoppingBag },
 };
 
 // desenha o ícone do lucide dentro de um círculo colorido, em resolução dobrada
@@ -84,8 +85,15 @@ function badge(kind: Kind) {
   return image.decode().then(() => image);
 }
 
+export type Theme = "light" | "dark";
+// cores do que o mapa desenha por conta própria, por tema
+const LOOK = {
+  dark: { style: "https://tiles.openfreemap.org/styles/dark", text: "#e2e8f0", halo: "#0b0f14", park: "#bbf7d0", shade: "#020617", shadeOpacity: 0.6, edge: "#e2e8f0" },
+  light: { style: "https://tiles.openfreemap.org/styles/positron", text: "#1e293b", halo: "#ffffff", park: "#166534", shade: "#334155", shadeOpacity: 0.28, edge: "#334155" },
+};
+
 // ícone com nome que aparece ao aproximar
-const places = (labelZoom: number, overlap: boolean): Omit<maplibregl.SymbolLayerSpecification, "id" | "source"> => ({
+const places = (labelZoom: number, overlap: boolean, theme: Theme): Omit<maplibregl.SymbolLayerSpecification, "id" | "source"> => ({
   type: "symbol",
   layout: {
     "icon-image": ["concat", "icon-", ["get", "kind"]],
@@ -99,10 +107,35 @@ const places = (labelZoom: number, overlap: boolean): Omit<maplibregl.SymbolLaye
     "text-anchor": "top",
     "text-optional": true,
   },
-  paint: { "text-color": "#e2e8f0", "text-halo-color": "#0b0f14", "text-halo-width": 1.5 },
+  paint: { "text-color": LOOK[theme].text, "text-halo-color": LOOK[theme].halo, "text-halo-width": 1.5 },
 });
 
+/** Botão que volta o mapa para o endereço analisado. */
+class RecenterControl implements maplibregl.IControl {
+  private box?: HTMLDivElement;
+  constructor(private readonly where: () => LngLat | null) {}
+  onAdd(map: maplibregl.Map) {
+    this.box = document.createElement("div");
+    this.box.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.title = "Voltar ao endereço analisado";
+    button.setAttribute("aria-label", button.title);
+    button.innerHTML = renderToStaticMarkup(createElement(LocateFixed, { size: 16, style: { margin: "auto" } }));
+    button.onclick = () => {
+      const point = this.where();
+      if (point) map.flyTo({ center: point, zoom: Math.max(map.getZoom(), 15) });
+    };
+    this.box.appendChild(button);
+    return this.box;
+  }
+  onRemove() {
+    this.box?.remove();
+  }
+}
+
 interface Props {
+  theme: Theme;
   data: Data | null;
   flood: Flood | null;
   crashes: Accidents | null;
@@ -113,29 +146,43 @@ interface Props {
   schools: Schools | null;
   boundary: Boundary | null;
   hotspots: boolean;
+  radius: number;
   point: LngLat | null;
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ data, flood, crashes, leisure, colleges, health, transit, schools, boundary, hotspots, point, onPick }: Props) {
+export function Map({ theme, data, flood, crashes, leisure, colleges, health, transit, schools, boundary, hotspots, radius, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
   const pick = useRef(onPick);
+  const target = useRef<LngLat | null>(null);
+  target.current = point;
   pick.current = onPick;
   const [ready, setReady] = useState(false);
-  const [off, setOff] = useState<Set<Kind>>(new Set());
-  const [open, setOpen] = useState(true);
+  // começa só com o essencial; o resto liga pelo painel de camadas
+  const [off, setOff] = useState<Set<Kind>>(() => new Set(START_OFF));
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<Group | null>(null);
   const [heatOnly, setHeatOnly] = useState(false);
 
   useEffect(() => {
     const instance = new maplibregl.Map({
       container: container.current!,
-      style: "https://tiles.openfreemap.org/styles/dark",
+      style: LOOK[theme].style,
       center: [-46.6333, -23.5505],
       zoom: 11,
     });
-    instance.addControl(new maplibregl.NavigationControl(), "top-right");
+    instance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    // minha localização: centraliza e já analisa o ponto
+    const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, fitBoundsOptions: { maxZoom: 15 } });
+    locate.on("geolocate", (e) => pick.current([e.coords.longitude, e.coords.latitude]));
+    instance.addControl(locate, "top-right");
+    instance.addControl(new RecenterControl(() => target.current), "top-right");
+    instance.addControl(new maplibregl.FullscreenControl({ container: document.querySelector("main") ?? undefined }), "top-right");
+    instance.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
+    // rodinha do mouse um pouco mais rápida que o padrão
+    instance.scrollZoom.setWheelZoomRate(1 / 300);
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
     const interactive = ["thefts", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
 
@@ -162,14 +209,14 @@ export function Map({ data, flood, crashes, leisure, colleges, health, transit, 
         type: "fill",
         source: "boundary",
         filter: ["==", ["get", "part"], "outside"],
-        paint: { "fill-color": "#020617", "fill-opacity": 0.6 },
+        paint: { "fill-color": LOOK[theme].shade, "fill-opacity": LOOK[theme].shadeOpacity },
       });
       instance.addLayer({
         id: "boundary-line",
         type: "line",
         source: "boundary",
         filter: ["==", ["get", "part"], "outside"],
-        paint: { "line-color": "#e2e8f0", "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
+        paint: { "line-color": LOOK[theme].edge, "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
       for (const id of ["parks", "leisure", "colleges", "thefts", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
@@ -193,7 +240,7 @@ export function Map({ data, flood, crashes, leisure, colleges, health, transit, 
         source: "parks",
         minzoom: 13,
         layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
-        paint: { "text-color": "#bbf7d0", "text-halo-color": "#0b0f14", "text-halo-width": 1.5 },
+        paint: { "text-color": LOOK[theme].park, "text-halo-color": LOOK[theme].halo, "text-halo-width": 1.5 },
       });
       instance.addLayer({
         id: "heat",
@@ -273,11 +320,19 @@ export function Map({ data, flood, crashes, leisure, colleges, health, transit, 
           "icon-padding": 0,
         },
       });
-      instance.addLayer({ id: "leisure", source: "leisure", minzoom: 13, ...places(15.5, false) });
-      instance.addLayer({ id: "colleges", source: "colleges", minzoom: 11, ...places(14, true) });
-      instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false) });
-      instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false) });
-      instance.addLayer({ id: "stations", source: "stations", ...places(13, true) });
+      instance.addLayer({ id: "leisure", source: "leisure", minzoom: 13, ...places(15.5, false, theme) });
+      instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false, theme) });
+      instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false, theme) });
+      instance.addLayer({ id: "stations", source: "stations", ...places(13, true, theme) });
+      // faculdades por cima dos outros ícones, um pouco maiores: são poucas e fáceis de perder
+      const college = places(13, true, theme);
+      instance.addLayer({
+        id: "colleges",
+        source: "colleges",
+        minzoom: 11,
+        ...college,
+        layout: { ...college.layout, "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 15, 1.05] },
+      });
       instance.addLayer({
         id: "area",
         type: "line",
@@ -449,9 +504,14 @@ export function Map({ data, flood, crashes, leisure, colleges, health, transit, 
     }
   }, [ready, off, heatOnly]);
 
+  // o círculo acompanha o slider; o mapa só se move quando o endereço muda
+  useEffect(() => {
+    if (!ready) return;
+    setSource("area", point ? [circle(point, radius)] : []);
+  }, [ready, point, radius]);
+
   useEffect(() => {
     if (!ready || !data) return;
-    setSource("area", point ? [circle(point, data.radius)] : []);
     marker.current?.remove();
     if (!point) return;
     marker.current = new maplibregl.Marker({ color: "#34d399" }).setLngLat(point).addTo(map.current!);
@@ -499,87 +559,126 @@ export function Map({ data, flood, crashes, leisure, colleges, health, transit, 
     return result;
   }, [data, flood, crashes, leisure, colleges, health, schools, transit]);
 
+  const setAll = (kinds: Kind[]) => setOff(new Set(kinds));
+  const groups = Object.keys(GROUPS) as Group[];
+
   return (
     <>
       <div ref={container} className="map" />
-      <div className="absolute bottom-8 right-3 z-20 hidden w-72 overflow-hidden rounded-2xl border border-white/10 bg-slate-950/90 text-xs shadow-2xl backdrop-blur md:block">
-        <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2.5 font-semibold text-slate-100 hover:bg-white/5">
-          <Layers size={15} className="text-emerald-400" />
+      <div className="absolute bottom-8 right-3 z-20 hidden w-72 overflow-hidden rounded-2xl border border-line bg-panel text-xs shadow-2xl backdrop-blur md:block">
+        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 font-semibold text-ink hover:bg-raised">
+          <Layers size={15} className="text-accent" />
           Camadas
-          <span className="ml-auto font-normal text-slate-500">{KINDS.length - off.size} de {KINDS.length}</span>
-          <ChevronDown size={15} className={`text-slate-400 transition-transform ${open ? "" : "-rotate-90"}`} />
+          <span className="ml-auto font-normal text-faint">
+            {KINDS.length - off.size} de {KINDS.length}
+          </span>
+          <ChevronDown size={15} className={`text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
         </button>
         {open && (
-          <div className="max-h-[calc(100vh-12rem)] space-y-3 overflow-y-auto border-t border-white/10 px-3 pb-3 pt-2.5">
-            {(Object.keys(GROUPS) as Group[]).map((group) => {
-              const kinds = KINDS.filter((kind) => ITEMS[kind].group === group);
-              const on = kinds.filter((kind) => !off.has(kind)).length;
-              return (
-                <section key={group}>
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <span className="font-medium text-slate-200">{GROUPS[group].label}</span>
-                    <span className="text-[10px] uppercase tracking-wide text-slate-500">{GROUPS[group].source}</span>
-                    <button
-                      role="switch"
-                      aria-checked={on > 0}
-                      aria-label={`Mostrar ${GROUPS[group].label}`}
-                      onClick={() => toggleGroup(kinds, on === kinds.length)}
-                      className={`relative ml-auto h-4 w-7 shrink-0 rounded-full transition-colors ${on === 0 ? "bg-slate-700" : on === kinds.length ? "bg-emerald-500" : "bg-emerald-500/50"}`}
-                    >
-                      <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
-                    </button>
-                  </div>
-                  {group === "crime" && (
-                    <div className="mb-1.5 grid grid-cols-2 rounded-lg bg-white/5 p-0.5 text-[11px]">
-                      {[false, true].map((mode) => (
-                        <button
-                          key={String(mode)}
-                          onClick={() => setHeatOnly(mode)}
-                          aria-pressed={heatOnly === mode}
-                          className={`rounded-md py-1 transition ${heatOnly === mode ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-200"}`}
+          <>
+            <div className="flex gap-1 border-t border-line px-3 py-2">
+              {[
+                { label: "Essencial", kinds: START_OFF },
+                { label: "Tudo", kinds: [] as Kind[] },
+                { label: "Nada", kinds: KINDS },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  onClick={() => setAll(preset.kinds)}
+                  className="flex-1 rounded-lg border border-line py-1 text-muted hover:border-accent/50 hover:text-ink"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <ul className="max-h-[calc(100vh-15rem)] overflow-y-auto border-t border-line py-1">
+              {groups.map((group) => {
+                const kinds = KINDS.filter((kind) => ITEMS[kind].group === group);
+                const on = kinds.filter((kind) => !off.has(kind)).length;
+                const first = ITEMS[kinds[0]];
+                const GroupIcon = GROUPS[group].Icon ?? first.Icon;
+                const isOpen = expanded === group;
+                return (
+                  <li key={group} className={isOpen ? "bg-raised" : ""}>
+                    <div className="flex items-center gap-2 px-3 py-1.5">
+                      <button
+                        onClick={() => setExpanded(isOpen ? null : group)}
+                        aria-expanded={isOpen}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <span
+                          className="grid h-6 w-6 shrink-0 place-items-center rounded-lg"
+                          style={{ background: on ? first.color : "transparent", border: on ? "none" : "1px solid var(--line)" }}
                         >
-                          {mode ? "Mapa de calor" : "Cada boletim"}
-                        </button>
-                      ))}
+                          <GroupIcon size={13} color={on ? "#0b0f14" : "var(--faint)"} strokeWidth={2.25} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className={`block truncate font-medium ${on ? "text-ink" : "text-faint"}`}>{GROUPS[group].label}</span>
+                          <span className="block text-[10px] text-faint">
+                            {GROUPS[group].source}
+                            {kinds.length > 1 && ` · ${on} de ${kinds.length}`}
+                          </span>
+                        </span>
+                        <ChevronDown size={14} className={`ml-auto shrink-0 text-faint transition-transform ${isOpen ? "" : "-rotate-90"}`} />
+                      </button>
+                      <button
+                        role="switch"
+                        aria-checked={on > 0}
+                        aria-label={`Mostrar ${GROUPS[group].label}`}
+                        onClick={() => toggleGroup(kinds, on > 0)}
+                        className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${on === 0 ? "bg-faint/40" : on === kinds.length ? "bg-accent" : "bg-accent/50"}`}
+                      >
+                        <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
+                      </button>
                     </div>
-                  )}
-                  <div className="flex flex-wrap gap-1.5">
-                    {kinds.map((kind) => {
-                      const { label, color, Icon, place } = ITEMS[kind];
-                      const hidden = off.has(kind);
-                      return (
-                        <button
-                          key={kind}
-                          onClick={() => toggle(kind)}
-                          title={counts[kind] != null ? `${counts[kind].toLocaleString("pt-BR")} no mapa` : undefined}
-                          aria-pressed={!hidden}
-                          className={`flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2 transition ${hidden ? "border-white/5 text-slate-500 opacity-60" : "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"}`}
-                        >
-                          {ITEMS[kind].area ? (
-                            <span className="grid h-5 w-5 place-items-center">
-                              <span className="h-3 w-3 rounded-sm border" style={{ background: hidden ? "#334155" : `${color}40`, borderColor: hidden ? "#475569" : color }} />
-                            </span>
-                          ) : place ? (
-                            <span className="grid h-5 w-5 place-items-center rounded-full" style={{ background: hidden ? "#334155" : color }}>
-                              <Icon size={12} color="#0b0f14" strokeWidth={2.25} />
-                            </span>
-                          ) : (
-                            <span className="grid h-5 w-5 place-items-center">
-                              <span className="h-2.5 w-2.5 rounded-full" style={{ background: hidden ? "#334155" : color, boxShadow: kind === "alagamento" ? "0 0 0 1.5px #fff" : undefined }} />
-                            </span>
-                          )}
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
-            <p className="border-t border-white/10 pt-2 text-slate-500">
-              Boletins, acidentes e pontos de ônibus aparecem ao aproximar; de perto, os pontos viram ícones. Passe o mouse num ícone para detalhes.
+                    {isOpen && (
+                      <div className="space-y-2 px-3 pb-2.5 pl-11">
+                        {group === "crime" && (
+                          <div className="grid grid-cols-2 rounded-lg bg-panel p-0.5 text-[11px]">
+                            {[false, true].map((mode) => (
+                              <button
+                                key={String(mode)}
+                                onClick={() => setHeatOnly(mode)}
+                                aria-pressed={heatOnly === mode}
+                                className={`rounded-md py-1 transition ${heatOnly === mode ? "bg-raised text-ink shadow" : "text-muted hover:text-ink"}`}
+                              >
+                                {mode ? "Mapa de calor" : "Cada boletim"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex flex-col gap-1">
+                          {kinds.map((kind) => {
+                            const { label, color, Icon, place, area } = ITEMS[kind];
+                            const hidden = off.has(kind);
+                            return (
+                              <label key={kind} className="flex cursor-pointer items-center gap-2 rounded-md py-0.5 hover:text-ink">
+                                <input type="checkbox" checked={!hidden} onChange={() => toggle(kind)} className="accent-[var(--accent)]" />
+                                {area ? (
+                                  <span className="h-3 w-3 rounded-sm border" style={{ background: `${color}40`, borderColor: color }} />
+                                ) : place ? (
+                                  <span className="grid h-4 w-4 place-items-center rounded-full" style={{ background: color }}>
+                                    <Icon size={10} color="#0b0f14" strokeWidth={2.5} />
+                                  </span>
+                                ) : (
+                                  <span className="mx-0.5 h-2.5 w-2.5 rounded-full" style={{ background: color, boxShadow: kind === "alagamento" ? "0 0 0 1.5px #fff" : undefined }} />
+                                )}
+                                <span className={hidden ? "text-faint" : "text-ink"}>{label}</span>
+                                {counts[kind] != null && <span className="ml-auto tabular-nums text-faint">{counts[kind].toLocaleString("pt-BR")}</span>}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="border-t border-line px-3 py-2 text-faint">
+              Boletins, acidentes e pontos de ônibus aparecem ao aproximar. Passe o mouse num ícone para detalhes.
             </p>
-          </div>
+          </>
         )}
       </div>
     </>

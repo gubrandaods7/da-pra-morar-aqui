@@ -1,10 +1,19 @@
-import { ArrowLeft, CarFront, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, Trees, University, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { accidents, floods, geocode, LEISURE_LABELS, nearestColleges, nearestLeisure, type Accidents, type Colleges, type Leisure, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
+import {
+  ArrowLeft, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  TrainFront, Trees, University, X, type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { accidents, buildIndexes, busStops, floods, safety, type Area } from "./area";
+import {
+  geocode, insideCity, LEISURE_LABELS, nearestColleges, nearestHealth, nearestLeisure, nearestSchools,
+  transit, type Accidents, type Boundary, type Colleges, type Data, type Flood, type Health, type Leisure,
+  type LngLat, type Place, type Schools, type Transit,
+} from "./data";
 import { Map } from "./Map";
 
-const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
+const panel = "rounded-2xl border border-line bg-panel shadow-2xl backdrop-blur";
 const fmt = (n: number) => n.toLocaleString("pt-BR");
+const distance = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`);
 
 function fromUrl(): Place | null {
   const params = new URLSearchParams(location.hash.slice(1));
@@ -14,84 +23,67 @@ function fromUrl(): Place | null {
   return { point: [lon, lat], label: params.get("q") || "Ponto no mapa" };
 }
 
+/** Carrega um arquivo de public/data; null se ainda não foi gerado. */
+function useData<T>(name: string, onMissing?: () => void) {
+  const [value, setValue] = useState<T | null>(null);
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/${name}.json`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then(setValue)
+      .catch(() => onMissing?.());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name]);
+  return value;
+}
+
+type Theme = "light" | "dark";
+function useTheme() {
+  const [theme, setTheme] = useState<Theme>(
+    () => (localStorage.getItem("theme") as Theme) || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"),
+  );
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+  return [theme, setTheme] as const;
+}
+
+interface Sources {
+  data: Data | null;
+  health: Health | null;
+  flood: Flood | null;
+  crashes: Accidents | null;
+  leisure: Leisure | null;
+  colleges: Colleges | null;
+  transit: Transit | null;
+  schools: Schools | null;
+}
+
 export function App() {
-  const [data, setData] = useState<Data | null>(null);
-  const [health, setHealth] = useState<Health | null>(null);
-  const [flood, setFlood] = useState<Flood | null>(null);
-  const [crashes, setCrashes] = useState<Accidents | null>(null);
-  const [leisure, setLeisure] = useState<Leisure | null>(null);
-  const [colleges, setColleges] = useState<Colleges | null>(null);
-  const [transitData, setTransit] = useState<Transit | null>(null);
-  const [schools, setSchools] = useState<Schools | null>(null);
-  const [boundary, setBoundary] = useState<Boundary | null>(null);
   const [error, setError] = useState("");
+  const sources: Sources = {
+    data: useData<Data>("celulares", () => setError("Dados não encontrados. Rode scripts/gerar_celulares.py.")),
+    health: useData<Health>("saude"),
+    flood: useData<Flood>("alagamento"),
+    crashes: useData<Accidents>("acidentes"),
+    leisure: useData<Leisure>("lazer"),
+    colleges: useData<Colleges>("faculdades"),
+    transit: useData<Transit>("transporte"),
+    schools: useData<Schools>("escolas"),
+  };
+  const boundary = useData<Boundary>("limite");
+  const [theme, setTheme] = useTheme();
   const [place, setPlace] = useState<Place | null>(fromUrl);
   const [hotspots, setHotspots] = useState(true);
+  const [radius, setRadius] = useState(500);
+  const indexes = useMemo(
+    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sources.data, sources.crashes, sources.flood, sources.transit],
+  );
+  const area: Area = { ...indexes, radius };
   const [about, setAbout] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/celulares.json`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then(setData)
-      .catch(() => setError("Dados não encontrados. Rode scripts/gerar_celulares.py."));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/saude.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setHealth)
-      .catch(() => setHealth(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/alagamento.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setFlood)
-      .catch(() => setFlood(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/faculdades.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setColleges)
-      .catch(() => setColleges(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/lazer.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setLeisure)
-      .catch(() => setLeisure(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/acidentes.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setCrashes)
-      .catch(() => setCrashes(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/transporte.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setTransit)
-      .catch(() => setTransit(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/escolas.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setSchools)
-      .catch(() => setSchools(null));
-  }, []);
-
-  useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/limite.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setBoundary)
-      .catch(() => setBoundary(null));
-  }, []);
 
   function choose(next: Place | null) {
     if (next && boundary && !insideCity(boundary, next.point)) {
@@ -123,18 +115,20 @@ export function App() {
     }
   }
 
-  const form = (
+  const form = (big: boolean) => (
     <form onSubmit={search} className="flex gap-2">
       <input
         name="q"
         required
         aria-label="Endereço em São Paulo"
         placeholder="Rua e número"
-        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 py-3 outline-none focus:border-emerald-400"
+        className={`min-w-0 flex-1 rounded-xl border border-line bg-raised px-4 text-ink outline-none placeholder:text-faint focus:border-accent ${big ? "py-3" : "py-2 text-sm"}`}
       />
-      <button className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 font-medium text-slate-950 hover:bg-emerald-300">
-        <Search size={18} aria-hidden />
-        <span className="hidden sm:inline">{busy ? "Buscando…" : "Analisar"}</span>
+      <button
+        className={`flex items-center gap-2 rounded-xl bg-accent font-medium text-accent-ink hover:opacity-90 ${big ? "px-4" : "px-3 text-sm"}`}
+      >
+        <Search size={big ? 18 : 16} aria-hidden />
+        <span className={big ? "hidden sm:inline" : "sr-only"}>{busy ? "Buscando…" : "Analisar"}</span>
       </button>
     </form>
   );
@@ -142,87 +136,239 @@ export function App() {
   return (
     <main className="relative h-full overflow-hidden">
       <Map
-        data={data}
-        flood={flood}
-        crashes={crashes}
-        leisure={leisure}
-        colleges={colleges}
-        health={health}
-        transit={transitData}
-        schools={schools}
+        key={theme}
+        theme={theme}
+        data={sources.data}
+        flood={sources.flood}
+        crashes={sources.crashes}
+        leisure={sources.leisure}
+        colleges={sources.colleges}
+        health={sources.health}
+        transit={sources.transit}
+        schools={sources.schools}
         boundary={boundary}
         hotspots={hotspots}
+        radius={radius}
         point={place?.point ?? null}
         onPick={(point: LngLat) => choose({ point, label: "Ponto no mapa" })}
       />
 
-      <button
-        onClick={() => setAbout(!about)}
-        className={`${panel} absolute right-14 top-3 z-20 flex items-center gap-2 px-3 py-2 text-sm`}
-      >
-        <Info size={16} aria-hidden /> Como funciona
-      </button>
+      <div className="absolute right-14 top-3 z-20 flex gap-2">
+        <button
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          aria-label={theme === "dark" ? "Usar modo claro" : "Usar modo escuro"}
+          className={`${panel} grid h-9 w-9 place-items-center text-muted hover:text-ink`}
+        >
+          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <button onClick={() => setAbout(!about)} className={`${panel} flex h-9 items-center gap-2 px-3 text-sm text-muted hover:text-ink`}>
+          <Info size={16} aria-hidden /> Como funciona
+        </button>
+      </div>
 
       {!place && (
         <section className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
           <div className={`${panel} pointer-events-auto w-full max-w-xl p-6 sm:p-8`}>
-            <p className="text-sm font-medium text-emerald-300">Dá pra morar aqui?</p>
+            <p className="text-sm font-medium text-accent">Dá pra morar aqui?</p>
             <h1 className="mb-2 mt-1 text-3xl font-semibold sm:text-4xl">Onde você quer morar?</h1>
-            <p className="mb-5 text-slate-400">Veja o que os dados públicos dizem sobre o entorno antes de assinar.</p>
-            {form}
-            <p className="mt-3 text-sm text-slate-500">Ou clique em um ponto do mapa. Por enquanto, só a cidade de São Paulo (área sem sombra).</p>
-            {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
+            <p className="mb-5 text-muted">
+              Transporte, escolas, saúde, segurança, alagamento e lazer no entorno, com dados públicos.
+            </p>
+            {form(true)}
+            <p className="mt-3 text-sm text-faint">Ou clique em um ponto do mapa. Por enquanto, só a cidade de São Paulo (área sem sombra).</p>
+            {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
           </div>
         </section>
       )}
 
       {place && (
-        <aside className={`${panel} absolute bottom-0 left-0 z-10 max-h-[60%] w-full overflow-auto p-4 md:bottom-3 md:left-3 md:top-3 md:max-h-none md:w-[400px]`}>
-          <button onClick={() => choose(null)} className="mb-3 flex items-center gap-1 text-sm text-slate-400 hover:text-white">
-            <ArrowLeft size={16} aria-hidden /> Início
-          </button>
-          {form}
-          {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} schools={schools} transit={transitData} flood={flood} crashes={crashes} leisure={leisure} colleges={colleges} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+        <aside
+          className={`${panel} absolute bottom-0 left-0 z-10 flex max-h-[62%] w-full flex-col overflow-hidden md:bottom-3 md:left-3 md:top-3 md:max-h-none md:w-[380px]`}
+        >
+          <div className="border-b border-line p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-semibold text-accent">Dá pra morar aqui?</span>
+              <button onClick={() => choose(null)} aria-label="Fechar e voltar ao início" className="rounded-lg p-1 text-faint hover:bg-raised hover:text-ink">
+                <X size={16} />
+              </button>
+            </div>
+            {form(false)}
+            {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <Report key={place.point.join()} sources={sources} area={area} place={place} hotspots={hotspots} onHotspots={setHotspots} onRadius={setRadius} />
+          </div>
         </aside>
       )}
 
-      {about && <About data={data} onClose={() => setAbout(false)} />}
+      {about && <About data={sources.data} onClose={() => setAbout(false)} />}
     </main>
   );
 }
 
-function Card({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-      <h3 className="mb-1 flex items-center gap-2 text-sm text-slate-400">
-        <Icon size={16} aria-hidden /> {title}
-      </h3>
-      {children}
-    </div>
-  );
+/* ---------- resumo por tema ---------- */
+
+type Status = "good" | "ok" | "warn" | "bad" | "none";
+const TONE: Record<Status, { text: string; dot: string }> = {
+  good: { text: "text-good", dot: "bg-good" },
+  ok: { text: "text-info", dot: "bg-info" },
+  warn: { text: "text-warn", dot: "bg-warn" },
+  bad: { text: "text-bad", dot: "bg-bad" },
+  none: { text: "text-faint", dot: "bg-faint" },
+};
+
+interface Summary {
+  status: Status;
+  /** comparação com a cidade, curta */
+  label: string;
+  /** o número que importa */
+  value: string;
 }
 
-const soon = <p className="text-sm text-slate-500">Em breve. Ainda não analisamos este tema.</p>;
+interface Ctx extends Sources {
+  point: LngLat;
+  area: Area;
+  hotspots: boolean;
+  onHotspots: (v: boolean) => void;
+}
+
+interface Topic {
+  id: string;
+  title: string;
+  icon: LucideIcon;
+  summary: (c: Ctx) => Summary | null;
+  detail: (c: Ctx) => ReactNode;
+}
+
+const near = (metres: number, median: number): Pick<Summary, "status" | "label"> =>
+  metres <= median * 0.6
+    ? { status: "good", label: "Bem mais perto que a mediana" }
+    : metres <= median
+      ? { status: "good", label: "Mais perto que a mediana" }
+      : metres <= median * 1.6
+        ? { status: "ok", label: "Um pouco mais longe" }
+        : { status: "warn", label: "Mais longe que a mediana" };
+
+const TOPICS: Topic[] = [
+  {
+    id: "transit",
+    title: "Transporte",
+    icon: TrainFront,
+    summary: ({ transit: t, point }) => {
+      if (!t) return null;
+      const r = transit(t, point);
+      const rail = r.metro.metres <= r.trem.metres ? { kind: "Metrô", ...r.metro } : { kind: "Trem", ...r.trem };
+      const status: Status = r.level.text === "Muito bom" ? "good" : r.level.text === "Bom" ? "ok" : "warn";
+      return { status, label: r.level.text, value: `${rail.kind} ${rail.name} a ${distance(rail.metres)}` };
+    },
+    detail: ({ transit: t, point, area }) => t && <TransitDetail data={t} point={point} area={area} />,
+  },
+  {
+    id: "security",
+    title: "Celular",
+    icon: Shield,
+    summary: ({ data, point, hotspots, area }) => {
+      if (!data || !area.thefts) return null;
+      const s = safety(area, point, hotspots);
+      return { status: s.level.status, label: s.level.text, value: `${fmt(s.total)} roubos e furtos em ${distance(area.radius)}` };
+    },
+    detail: (c) => c.data && c.area.thefts && <SecurityDetail {...c} data={c.data} />,
+  },
+  {
+    id: "accidents",
+    title: "Trânsito",
+    icon: CarFront,
+    summary: ({ crashes, point, area }) => {
+      if (!crashes || !area.refs.length) return null;
+      const a = accidents(area, point);
+      return { status: a.level.status, label: a.level.text, value: `${fmt(a.count)} acidentes com vítima em ${distance(area.radius)}` };
+    },
+    detail: ({ crashes, point, area }) => crashes && area.refs.length > 0 && <AccidentDetail data={crashes} point={point} area={area} />,
+  },
+  {
+    id: "flood",
+    title: "Alagamento",
+    icon: Droplets,
+    summary: ({ flood, point, area }) => {
+      if (!flood || !area.refs.length) return null;
+      const { count } = floods(area, flood, point);
+      const r = distance(area.radius);
+      return count === 0
+        ? { status: "good", label: "Sem registro por perto", value: `Nenhuma ocorrência em ${r}` }
+        : { status: count < 3 ? "warn" : "bad", label: "Há registros por perto", value: `${count} ${count === 1 ? "ocorrência" : "ocorrências"} em ${r}` };
+    },
+    detail: ({ flood, point, area }) => flood && area.refs.length > 0 && <FloodDetail flood={flood} point={point} area={area} />,
+  },
+  {
+    id: "schools",
+    title: "Escolas",
+    icon: GraduationCap,
+    summary: ({ schools, point }) => {
+      if (!schools) return null;
+      const [pub, inf] = nearestSchools(schools, point);
+      return { ...near(Math.max(pub.metres / pub.median.nearest, inf.metres / inf.median.nearest), 1), value: `Pública a ${distance(pub.metres)} · infantil a ${distance(inf.metres)}` };
+    },
+    detail: ({ schools, point }) => schools && <SchoolDetail data={schools} point={point} />,
+  },
+  {
+    id: "health",
+    title: "Saúde",
+    icon: HeartPulse,
+    summary: ({ health, point }) => {
+      if (!health) return null;
+      const [ubs] = nearestHealth(health, point);
+      return { ...near(ubs.metres, ubs.median), value: `UBS a ${distance(ubs.metres)}` };
+    },
+    detail: ({ health, point }) => health && <HealthDetail health={health} point={point} />,
+  },
+  {
+    id: "leisure",
+    title: "Lazer",
+    icon: Trees,
+    summary: ({ leisure, point }) => {
+      if (!leisure) return null;
+      const l = nearestLeisure(leisure, point);
+      return { ...near(l.park.metres, leisure.median.parque), value: l.park.metres === 0 ? `No parque ${l.park.name}` : `Parque a ${distance(l.park.metres)} · feira a ${distance(l.feira.metres)}` };
+    },
+    detail: ({ leisure, point }) => leisure && <LeisureDetail data={leisure} point={point} />,
+  },
+  {
+    id: "colleges",
+    title: "Faculdades",
+    icon: University,
+    summary: ({ colleges, point }) => {
+      if (!colleges) return null;
+      const [pub, priv] = nearestColleges(colleges, point);
+      const best = pub.metres / pub.median.nearest < priv.metres / priv.median.nearest ? pub : priv;
+      return { ...near(best.metres, best.median.nearest), value: `${best.acronym || best.name} a ${distance(best.metres)}` };
+    },
+    detail: ({ colleges, point }) => colleges && <CollegeDetail data={colleges} point={point} />,
+  },
+  {
+    id: "price",
+    title: "Preço",
+    icon: Home,
+    summary: () => ({ status: "none", label: "Em breve", value: "Preço de venda (ITBI)" }),
+    detail: () => <p className="text-sm text-faint">Ainda não analisamos este tema.</p>,
+  },
+];
 
 interface ReportProps {
-  data: Data | null;
-  health: Health | null;
-  flood: Flood | null;
-  crashes: Accidents | null;
-  leisure: Leisure | null;
-  colleges: Colleges | null;
-  transit: Transit | null;
-  schools: Schools | null;
+  sources: Sources;
+  area: Area;
   place: Place;
   hotspots: boolean;
   onHotspots: (value: boolean) => void;
+  onRadius: (value: number) => void;
 }
 
-function Report({ data, schools, transit: transitData, flood, crashes, leisure, colleges, health, place, hotspots, onHotspots }: ReportProps) {
+function Report({ sources, area, place, hotspots, onHotspots, onRadius }: ReportProps) {
+  const [open, setOpen] = useState<string | null>(null);
   const [copied, setCopied] = useState("");
-  if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
-  const s = safety(data, place.point, hotspots);
+  const ctx: Ctx = { ...sources, point: place.point, area, hotspots, onHotspots };
+  const rows = TOPICS.map((topic) => ({ topic, summary: topic.summary(ctx) }));
+  const strong = rows.filter((r) => r.summary?.status === "good");
+  const attention = rows.filter((r) => r.summary?.status === "warn" || r.summary?.status === "bad");
 
   async function share() {
     try {
@@ -233,99 +379,212 @@ function Report({ data, schools, transit: transitData, flood, crashes, leisure, 
     }
   }
 
+  const current = rows.find((r) => r.topic.id === open);
+  if (current) {
+    const { topic, summary } = current;
+    return (
+      <div aria-live="polite">
+        <button onClick={() => setOpen(null)} className="mb-3 flex items-center gap-1 text-sm text-muted hover:text-ink">
+          <ArrowLeft size={16} aria-hidden /> Resumo
+        </button>
+        <div className="mb-3 flex items-start gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-raised text-ink">
+            <topic.icon size={18} aria-hidden />
+          </span>
+          <div>
+            <h2 className="text-lg font-semibold leading-tight">{topic.title}</h2>
+            {summary && <p className={`text-sm font-medium ${TONE[summary.status].text}`}>{summary.label}</p>}
+          </div>
+        </div>
+        <RadiusSlider value={area.radius} onChange={onRadius} />
+        {topic.detail(ctx) ?? <p className="text-sm text-faint">Carregando…</p>}
+      </div>
+    );
+  }
+
   return (
-    <div aria-live="polite" className="mt-4 space-y-3">
+    <div aria-live="polite" className="space-y-4">
       <div>
-        <p className="text-sm text-slate-400">{place.label}</p>
-        <h2 className="text-2xl font-semibold leading-tight">{s.level.headline}</h2>
+        <p className="text-xs uppercase tracking-wide text-faint">Entorno de</p>
+        <h2 className="text-xl font-semibold leading-tight">{place.label}</h2>
+        <p className="mt-1 text-sm text-muted">
+          {strong.length} {strong.length === 1 ? "ponto forte" : "pontos fortes"} e {attention.length}{" "}
+          {attention.length === 1 ? "ponto de atenção" : "pontos de atenção"}, comparando com a mediana da cidade.
+        </p>
       </div>
 
-      <Card icon={Shield} title="Segurança do celular">
-        <p className={`text-xl font-semibold ${s.level.color}`}>{s.level.text}</p>
-        <p className="text-sm">
-          {fmt(s.total)} boletins a até {data.radius} m: {fmt(s.roubo)} roubos e {fmt(s.furto)} furtos.
-        </p>
-        <div className="my-3 h-2 rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500">
-          <div className="relative -top-1 h-4 w-1 rounded bg-white" style={{ marginLeft: `${s.percentile}%` }} />
+      <RadiusSlider value={area.radius} onChange={onRadius} />
+
+      {(strong.length > 0 || attention.length > 0) && (
+        <div className="space-y-2 text-xs">
+          {strong.length > 0 && <Chips label="Pontos fortes" tone="good" items={strong.map((r) => r.topic)} onOpen={setOpen} />}
+          {attention.length > 0 && <Chips label="Atenção" tone="warn" items={attention.map((r) => r.topic)} onOpen={setOpen} />}
         </div>
-        <p className="text-sm text-slate-400">
-          Acima de cerca de {s.percentile}% das áreas comparadas. Mediana da cidade: {fmt(s.median)}.
-        </p>
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-400">
-          <input type="checkbox" checked={hotspots} onChange={(e) => onHotspots(e.target.checked)} />
-          Contar pontos de concentração
-        </label>
-      </Card>
+      )}
 
-      <Card icon={Droplets} title="Alagamento">
-        {flood ? <FloodSummary flood={flood} point={place.point} /> : soon}
-      </Card>
-      <Card icon={CarFront} title="Acidentes de trânsito">
-        {crashes ? <AccidentSummary data={crashes} point={place.point} /> : soon}
-      </Card>
-      <Card icon={TrainFront} title="Transporte">
-        {transitData ? <TransitSummary data={transitData} point={place.point} /> : soon}
-      </Card>
-      <Card icon={GraduationCap} title="Escolas">
-        {schools ? <SchoolList data={schools} point={place.point} /> : soon}
-      </Card>
-      <Card icon={University} title="Faculdades">
-        {colleges ? <CollegeList data={colleges} point={place.point} /> : soon}
-      </Card>
-      <Card icon={Trees} title="Lazer e compras">
-        {leisure ? <LeisureList data={leisure} point={place.point} /> : soon}
-      </Card>
-      <Card icon={HeartPulse} title="Saúde pública">
-        {health ? <HealthList health={health} point={place.point} /> : soon}
-      </Card>
-      <Card icon={Home} title="Preço de venda">{soon}</Card>
+      <div className="grid grid-cols-2 gap-2">
+        {rows.map(({ topic, summary }) => (
+          <button
+            key={topic.id}
+            onClick={() => setOpen(topic.id)}
+            className="group flex flex-col gap-1.5 rounded-xl border border-line bg-raised p-3 text-left transition hover:border-accent/50"
+          >
+            <span className="flex items-center gap-1.5 text-xs text-muted">
+              <topic.icon size={14} aria-hidden /> {topic.title}
+              <ChevronRight size={14} className="ml-auto opacity-0 transition group-hover:opacity-100" aria-hidden />
+            </span>
+            <span className="text-sm font-medium leading-snug text-ink">{summary?.value ?? "Carregando…"}</span>
+            {summary && (
+              <span className={`mt-auto flex items-center gap-1.5 text-xs ${TONE[summary.status].text}`}>
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE[summary.status].dot}`} />
+                {summary.label}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
 
-      <div className="border-t border-white/10 pt-3 text-sm">
-        <h3 className="font-medium">Antes de fechar, verifique</h3>
-        <ul className="mt-1 list-disc pl-5 text-slate-400">
+      <details className="rounded-xl border border-line p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Antes de fechar, verifique</summary>
+        <ul className="mt-2 list-disc pl-5 text-muted">
           <li>Visite à noite e no fim de semana.</li>
           <li>Pergunte a vizinhos e porteiros onde evitam usar o celular.</li>
           <li>Pergunte se a rua já alagou.</li>
+          <li>Faça o trajeto até o trabalho no horário de pico.</li>
         </ul>
-      </div>
+      </details>
 
-      <button onClick={share} className="flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm hover:bg-white/5">
-        <Link2 size={16} aria-hidden /> {copied || "Copiar link"}
+      <button onClick={share} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-muted hover:bg-raised hover:text-ink">
+        <Link2 size={16} aria-hidden /> {copied || "Copiar link desta análise"}
       </button>
     </div>
   );
 }
 
-function SchoolList({ data, point }: { data: Schools; point: LngLat }) {
-  const km = `${data.countRadius / 1000} km`.replace(".", ",");
+/** Raio das contagens; o valor só vale ao soltar, para não recalcular a cada pixel. */
+function RadiusSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && onChange(draft);
+  return (
+    <div className="mb-3 rounded-xl border border-line p-3">
+      <div className="mb-1 flex items-center justify-between text-xs">
+        <label htmlFor="radius" className="text-muted">Raio das contagens</label>
+        <span className="font-medium tabular-nums text-ink">{distance(draft)}</span>
+      </div>
+      <input
+        id="radius"
+        type="range"
+        min={200}
+        max={1500}
+        step={100}
+        value={draft}
+        onChange={(e) => setDraft(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+        className="w-full accent-[var(--accent)]"
+      />
+      <p className="text-[11px] text-faint">Vale para celular, trânsito, alagamento e pontos de ônibus. A cidade é medida no mesmo raio.</p>
+    </div>
+  );
+}
+
+function Chips({ label, tone, items, onOpen }: { label: string; tone: Status; items: Topic[]; onOpen: (id: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="w-full text-faint">{label}</span>
+      {items.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => onOpen(t.id)}
+          className={`flex items-center gap-1 rounded-full border border-line px-2 py-0.5 ${TONE[tone].text} hover:bg-raised`}
+        >
+          <t.icon size={12} aria-hidden /> {t.title}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- detalhes ---------- */
+
+function Row({ label, metres, median, name, note }: { label: string; metres: number; median: number; name: ReactNode; note?: ReactNode }) {
+  return (
+    <li className="border-b border-line py-2 text-sm last:border-0">
+      <div className="flex justify-between gap-2">
+        <b className="font-medium">{label}</b>
+        <span className={`tabular-nums ${metres <= median ? "text-good" : "text-warn"}`}>{metres === 0 ? "aqui" : distance(metres)}</span>
+      </div>
+      <div className="text-muted">{name}</div>
+      {note && <div className="text-xs text-faint">{note}</div>}
+    </li>
+  );
+}
+
+const Source = ({ children }: { children: ReactNode }) => <p className="mt-3 text-xs leading-relaxed text-faint">{children}</p>;
+const Big = ({ children }: { children: ReactNode }) => <p className="text-sm leading-relaxed">{children}</p>;
+
+function SecurityDetail({ data, point, area, hotspots, onHotspots }: { data: Data; point: LngLat; area: Area; hotspots: boolean; onHotspots: (v: boolean) => void }) {
+  const s = safety(area, point, hotspots);
   return (
     <>
-      <ul className="space-y-2">
-        {nearestSchools(data, point).map((s) => (
-          <li key={s.kind} className="text-sm">
-            <div className="flex justify-between gap-2">
-              <b>{s.label}</b>
-              <span className={s.metres <= s.median.nearest ? "text-emerald-300" : "text-amber-300"}>{distance(s.metres)}</span>
-            </div>
-            <div className="text-slate-400">
-              {s.name}
-              {s.network && s.kind !== "particular" && ` · ${s.network}`}
-            </div>
-            <div className="text-xs text-slate-500">
-              {s.count} a até {km} (mediana da cidade: {s.median.count}). Mais próxima, na mediana: {distance(s.median.nearest)}.
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-xs text-slate-500">
-        GeoSampa. Distância em linha reta. A matrícula na rede pública segue o zoneamento, não a escola mais próxima.
+      <Big>
+        {fmt(s.total)} boletins de celular a até {distance(area.radius)}: {fmt(s.roubo)} roubos e {fmt(s.furto)} furtos.
+      </Big>
+      <div className="my-4 h-2 rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500">
+        <div className="relative -top-1 h-4 w-1 rounded bg-ink" style={{ marginLeft: `${s.percentile}%` }} />
+      </div>
+      <p className="text-sm text-muted">
+        Acima de cerca de {s.percentile}% das áreas comparadas. Mediana da cidade: {fmt(s.median)}.
       </p>
+      <label className="mt-3 flex items-center gap-2 text-sm text-muted">
+        <input type="checkbox" checked={hotspots} onChange={(e) => onHotspots(e.target.checked)} />
+        Contar pontos de concentração
+      </label>
+      <Source>
+        SSP-SP, {data.period[0]} a {data.period[1]}. Mais gente circulando tende a gerar mais boletins; o número não mede o
+        risco por pessoa.
+      </Source>
     </>
   );
 }
 
-function TransitSummary({ data, point }: { data: Transit; point: LngLat }) {
+function AccidentDetail({ data, point, area }: { data: Accidents; point: LngLat; area: Area }) {
+  const a = accidents(area, point);
+  return (
+    <>
+      <Big>
+        {fmt(a.count)} {a.count === 1 ? "acidente" : "acidentes"} com vítima a até {distance(area.radius)} em 12 meses
+        {a.count > 0 && `: ${fmt(a.pedestrian)} ${a.pedestrian === 1 ? "atropelamento" : "atropelamentos"} e ${fmt(a.fatal)} com morte`}.
+      </Big>
+      <p className="mt-2 text-sm text-muted">Mediana da cidade no mesmo raio: {fmt(a.median)}.</p>
+      <Source>
+        Infosiga (Detran-SP), {data.period[0]} a {data.period[1]}. Avenidas movimentadas concentram registros;{" "}
+        {data.missing}% dos acidentes não têm local e ficam de fora.
+      </Source>
+    </>
+  );
+}
+
+function FloodDetail({ flood, point, area }: { flood: Flood; point: LngLat; area: Area }) {
+  const { count, nearest, shareWithout } = floods(area, flood, point);
+  return (
+    <>
+      <Big>
+        {count} {count === 1 ? "ocorrência" : "ocorrências"} a até {distance(area.radius)}. A mais próxima está a {distance(nearest)}.
+      </Big>
+      <Source>
+        Defesa Civil via GeoSampa, {flood.period[0]} a {flood.period[1]}. Em {shareWithout}% dos locais comparados não
+        há registro no raio. Ausência de registro não garante que não alaga.
+      </Source>
+    </>
+  );
+}
+
+function TransitDetail({ data, point, area }: { data: Transit; point: LngLat; area: Area }) {
   const t = transit(data, point);
+  const stops = busStops(area, point);
   const rows = [
     { label: "Metrô", ...t.metro },
     { label: "Trem (CPTM)", ...t.trem },
@@ -333,213 +592,154 @@ function TransitSummary({ data, point }: { data: Transit; point: LngLat }) {
   ];
   return (
     <>
-      <p className={`text-xl font-semibold ${t.level.color}`}>{t.level.text}</p>
-      <ul className="mt-2 space-y-2">
+      <ul>
         {rows.map((r) => (
-          <li key={r.label} className="text-sm">
-            <div className="flex justify-between gap-2">
-              <b>{r.label}</b>
-              <span className={r.metres <= r.median ? "text-emerald-300" : "text-amber-300"}>{distance(r.metres)}</span>
-            </div>
-            <div className="text-slate-400">
-              {r.name}
-              {r.lines && r.label !== "Terminal de ônibus" && ` · ${r.lines.includes(",") ? "linhas" : "linha"} ${r.lines}`}
-            </div>
-            <div className="text-xs text-slate-500">Mediana da cidade: {distance(r.median)}</div>
-          </li>
+          <Row
+            key={r.label}
+            label={r.label}
+            metres={r.metres}
+            median={r.median}
+            name={
+              <>
+                {r.name}
+                {r.lines && r.label !== "Terminal de ônibus" && ` · ${r.lines.includes(",") ? "linhas" : "linha"} ${r.lines}`}
+              </>
+            }
+            note={`Mediana da cidade: ${distance(r.median)}`}
+          />
         ))}
       </ul>
-      {t.stops !== null && (
+      {stops && (
         <p className="mt-2 text-sm">
-          {t.stops} pontos de ônibus a até {data.stopRadius} m
-          {data.median.stops !== undefined && ` (mediana da cidade: ${data.median.stops})`}.
+          {stops.count} pontos de ônibus a até {distance(area.radius)} (mediana da cidade no mesmo raio: {stops.median}).
         </p>
       )}
-      <p className="mt-2 text-xs text-slate-500">GeoSampa. Distância em linha reta, não a pé.</p>
+      <Source>GeoSampa. Distância em linha reta, não a pé.</Source>
     </>
   );
 }
 
-function FloodSummary({ flood, point }: { flood: Flood; point: LngLat }) {
-  const { count, nearest } = floods(flood, point);
-  const [text, color] =
-    count === 0
-      ? ["Nenhum registro por perto", "text-emerald-300"]
-      : count < 3
-        ? ["Há registros por perto", "text-amber-300"]
-        : ["Vários registros por perto", "text-rose-400"];
-  return (
-    <>
-      <p className={`text-xl font-semibold ${color}`}>{text}</p>
-      <p className="text-sm">
-        {count} {count === 1 ? "ocorrência" : "ocorrências"} a até {flood.radius} m. A mais próxima está a {distance(nearest)}.
-      </p>
-      <p className="mt-2 text-xs text-slate-500">
-        Defesa Civil via GeoSampa, {flood.period[0]} a {flood.period[1]}. Em {flood.shareWithout}% dos locais comparados
-        não há registro no raio. Ausência de registro não garante que não alaga.
-      </p>
-    </>
-  );
-}
-
-function CollegeList({ data, point }: { data: Colleges; point: LngLat }) {
+function SchoolDetail({ data, point }: { data: Schools; point: LngLat }) {
   const km = `${data.countRadius / 1000} km`.replace(".", ",");
   return (
     <>
-      <ul className="space-y-2">
-        {nearestColleges(data, point).map((c) => (
-          <li key={c.kind} className="text-sm">
-            <div className="flex justify-between gap-2">
-              <b>{c.label}</b>
-              <span className={c.metres <= c.median.nearest ? "text-emerald-300" : "text-amber-300"}>{distance(c.metres)}</span>
-            </div>
-            <div className="text-slate-400">
-              {c.name}
-              {c.acronym && c.acronym.toLowerCase() !== c.name.toLowerCase() && ` (${c.acronym})`}
-            </div>
-            <div className="text-xs text-slate-500">
-              {fmt(c.students)} matrículas presenciais. {c.count} a até {km} (mediana da cidade: {c.median.count}).
-            </div>
-          </li>
+      <ul>
+        {nearestSchools(data, point).map((s) => (
+          <Row
+            key={s.kind}
+            label={s.label}
+            metres={s.metres}
+            median={s.median.nearest}
+            name={`${s.name}${s.network && s.kind !== "particular" ? ` · ${s.network}` : ""}`}
+            note={`${s.count} a até ${km} (mediana: ${s.median.count}). Mais próxima, na mediana: ${distance(s.median.nearest)}.`}
+          />
         ))}
       </ul>
-      <p className="mt-2 text-xs text-slate-500">
-        Censo da Educação Superior {data.year} (INEP). O censo traz o endereço da sede de cada instituição, não de cada
-        campus: quem tem vários campi aparece num ponto só.
-      </p>
+      <Source>GeoSampa. Distância em linha reta. A matrícula na rede pública segue o zoneamento, não a escola mais próxima.</Source>
     </>
   );
 }
 
-function LeisureList({ data, point }: { data: Leisure; point: LngLat }) {
+function CollegeDetail({ data, point }: { data: Colleges; point: LngLat }) {
+  const km = `${data.countRadius / 1000} km`.replace(".", ",");
+  return (
+    <>
+      <ul>
+        {nearestColleges(data, point).map((c) => (
+          <Row
+            key={c.kind}
+            label={c.label}
+            metres={c.metres}
+            median={c.median.nearest}
+            name={`${c.name}${c.acronym && c.acronym.toLowerCase() !== c.name.toLowerCase() ? ` (${c.acronym})` : ""}`}
+            note={`${fmt(c.students)} matrículas presenciais. ${c.count} a até ${km} (mediana: ${c.median.count}).`}
+          />
+        ))}
+      </ul>
+      <Source>
+        Censo da Educação Superior {data.year} (INEP). O censo traz o endereço da sede de cada instituição, não de cada campus:
+        quem tem vários campi aparece num ponto só.
+      </Source>
+    </>
+  );
+}
+
+function LeisureDetail({ data, point }: { data: Leisure; point: LngLat }) {
   const l = nearestLeisure(data, point);
   const km = `${data.countRadius / 1000} km`.replace(".", ",");
   const m = data.median;
-  const rows = [
-    {
-      label: "Parque municipal",
-      name: l.park.name,
-      metres: l.park.metres,
-      median: m.parque,
-      note: `Mediana da cidade: ${distance(m.parque)}`,
-    },
-    {
-      label: "Feira livre",
-      name: `${l.feira.name} · ${l.feira.extra}`,
-      metres: l.feira.metres,
-      median: m.feira.nearest,
-      note: `${l.feira.count} a até ${km}${l.feira.days.length ? ` (${l.feira.days.join(", ")})` : ""}. Mediana da cidade: ${m.feira.count}.`,
-    },
-    {
-      label: "Shopping",
-      name: `${l.shopping.name}${l.shopping.extra ? ` · ${l.shopping.extra} lojas` : ""}`,
-      metres: l.shopping.metres,
-      median: m.shopping.nearest,
-      note: `Mais próximo, na mediana: ${distance(m.shopping.nearest)}`,
-    },
-    {
-      label: "Cultura",
-      name: `${l.cultura.name} · ${LEISURE_LABELS[l.cultura.kind].toLowerCase()}`,
-      metres: l.cultura.metres,
-      median: m.cultura.nearest,
-      note: `${l.cultura.count} bibliotecas, museus, centros culturais, teatros e cinemas a até ${km} (mediana: ${m.cultura.count}).`,
-    },
-    {
-      label: "Esporte público",
-      name: l.esporte.name,
-      metres: l.esporte.metres,
-      median: m.esporte.nearest,
-      note: `${l.esporte.count} centros esportivos e clubes da comunidade a até ${km} (mediana: ${m.esporte.count}).`,
-    },
-  ];
   return (
     <>
-      <ul className="space-y-2">
-        {rows.map((r) => (
-          <li key={r.label} className="text-sm">
-            <div className="flex justify-between gap-2">
-              <b>{r.label}</b>
-              <span className={r.metres <= r.median ? "text-emerald-300" : "text-amber-300"}>
-                {r.metres === 0 ? "aqui" : distance(r.metres)}
-              </span>
-            </div>
-            <div className="text-slate-400">{r.name}</div>
-            <div className="text-xs text-slate-500">{r.note}</div>
-          </li>
-        ))}
+      <ul>
+        <Row label="Parque municipal" metres={l.park.metres} median={m.parque} name={l.park.name} note={`Mediana da cidade: ${distance(m.parque)}`} />
+        <Row
+          label="Feira livre"
+          metres={l.feira.metres}
+          median={m.feira.nearest}
+          name={`${l.feira.name} · ${l.feira.extra}`}
+          note={`${l.feira.count} a até ${km}${l.feira.days.length ? ` (${l.feira.days.join(", ")})` : ""}. Mediana: ${m.feira.count}.`}
+        />
+        <Row
+          label="Shopping"
+          metres={l.shopping.metres}
+          median={m.shopping.nearest}
+          name={`${l.shopping.name}${l.shopping.extra ? ` · ${l.shopping.extra} lojas` : ""}`}
+          note={`Mais próximo, na mediana: ${distance(m.shopping.nearest)}`}
+        />
+        <Row
+          label="Cultura"
+          metres={l.cultura.metres}
+          median={m.cultura.nearest}
+          name={`${l.cultura.name} · ${LEISURE_LABELS[l.cultura.kind].toLowerCase()}`}
+          note={`${l.cultura.count} bibliotecas, museus, centros culturais, teatros e cinemas a até ${km} (mediana: ${m.cultura.count}).`}
+        />
+        <Row
+          label="Esporte público"
+          metres={l.esporte.metres}
+          median={m.esporte.nearest}
+          name={l.esporte.name}
+          note={`${l.esporte.count} centros esportivos e clubes da comunidade a até ${km} (mediana: ${m.esporte.count}).`}
+        />
       </ul>
-      <p className="mt-2 text-xs text-slate-500">
+      <Source>
         GeoSampa. Distância em linha reta; no parque, até a borda. Parques estaduais (Villa-Lobos, Juventude, Água Branca)
         ainda não entram.
-      </p>
+      </Source>
     </>
   );
 }
 
-function AccidentSummary({ data, point }: { data: Accidents; point: LngLat }) {
-  const a = accidents(data, point);
+function HealthDetail({ health, point }: { health: Health; point: LngLat }) {
   return (
     <>
-      <p className={`text-xl font-semibold ${a.level.color}`}>{a.level.text}</p>
-      <p className="text-sm">
-        {fmt(a.count)} {a.count === 1 ? "acidente" : "acidentes"} com vítima a até {data.radius} m em 12 meses
-        {a.count > 0 && `: ${fmt(a.pedestrian)} ${a.pedestrian === 1 ? "atropelamento" : "atropelamentos"} e ${fmt(a.fatal)} com morte`}.
-      </p>
-      <p className="mt-2 text-xs text-slate-500">
-        Infosiga (Detran-SP), {data.period[0]} a {data.period[1]}. Mediana da cidade: {data.median}. Avenidas movimentadas
-        concentram registros; {data.missing}% dos acidentes não têm local e ficam de fora.
-      </p>
-    </>
-  );
-}
-
-const distance = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`);
-
-function HealthList({ health, point }: { health: Health; point: LngLat }) {
-  return (
-    <>
-      <ul className="space-y-2">
+      <ul>
         {nearestHealth(health, point).map((h) => (
-          <li key={h.kind} className="text-sm">
-            <div className="flex justify-between gap-2">
-              <b>{h.label}</b>
-              <span className={h.metres <= h.median ? "text-emerald-300" : "text-amber-300"}>{distance(h.metres)}</span>
-            </div>
-            <div className="text-slate-400">{h.name}</div>
-            <div className="text-xs text-slate-500">Mediana da cidade: {distance(h.median)}</div>
-          </li>
+          <Row key={h.kind} label={h.label} metres={h.metres} median={h.median} name={h.name} note={`Mediana da cidade: ${distance(h.median)}`} />
         ))}
       </ul>
-      <p className="mt-2 text-xs text-slate-500">
-        Distância em linha reta. A unidade mais próxima pode não ser a de referência do endereço.
-      </p>
+      <Source>CNES (Ministério da Saúde). Distância em linha reta. A unidade mais próxima pode não ser a de referência do endereço.</Source>
     </>
   );
 }
 
 function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
   return (
-    <div className={`${panel} absolute right-3 top-16 z-30 w-[min(360px,calc(100%-1.5rem))] p-4 text-sm`}>
+    <div className={`${panel} absolute right-3 top-14 z-30 w-[min(380px,calc(100%-1.5rem))] p-4 text-sm`}>
       <h2 className="mb-2 text-base font-semibold">Como funciona</h2>
-      <ol className="mb-3 list-decimal pl-5 text-slate-300">
-        <li>Baixamos a planilha de celulares subtraídos da SSP-SP.</li>
-        <li>Um script em Python filtra roubos e furtos da capital e agrega por coordenada.</li>
-        <li>O navegador soma o que está dentro do raio escolhido.</li>
-        <li>Limite do município: malha municipal do IBGE. Os dados cobrem só a cidade de São Paulo.</li>
-        <li>Escolas: equipamentos de educação públicos e particulares do GeoSampa.</li>
-        <li>Transporte: estações de metrô e trem, terminais e pontos de ônibus do GeoSampa.</li>
-        <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>
-        <li>Faculdades: Censo da Educação Superior (INEP), endereço da sede convertido em coordenada pelo OpenStreetMap.</li>
-        <li>Lazer e compras: parques municipais, shoppings, cultura, esporte e feiras livres do GeoSampa.</li>
-        <li>Acidentes: sinistros de trânsito com vítima do Infosiga (Detran-SP), últimos 12 meses.</li>
-        <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>
-      </ol>
-      <p className="text-slate-400">
-        {data && `Período: ${data.period[0]} a ${data.period[1]}. `}
-        Mais gente circulando tende a gerar mais boletins; o número não mede o risco por pessoa. Registros sem
-        coordenada ficam de fora.
+      <p className="mb-2 text-muted">
+        Cada tema compara o endereço com a mediana dos locais da cidade. Clique num tema para ver o detalhe e a fonte.
       </p>
-      <button onClick={onClose} className="mt-3 rounded-lg border border-white/15 px-3 py-1">Fechar</button>
+      <ul className="mb-3 list-disc space-y-0.5 pl-5 text-muted">
+        <li>Celular: boletins de roubo e furto da SSP-SP{data && `, ${data.period[0]} a ${data.period[1]}`}.</li>
+        <li>Trânsito: acidentes com vítima do Infosiga (Detran-SP), últimos 12 meses.</li>
+        <li>Alagamento: ocorrências da Defesa Civil no GeoSampa.</li>
+        <li>Transporte, escolas e lazer: camadas do GeoSampa (Prefeitura).</li>
+        <li>Saúde: CNES (Ministério da Saúde), unidades que atendem pelo SUS.</li>
+        <li>Faculdades: Censo da Educação Superior (INEP), endereço da sede.</li>
+        <li>Limite do município: IBGE. Os dados cobrem só a cidade de São Paulo.</li>
+      </ul>
+      <p className="text-faint">Registros sem coordenada ficam de fora. Distâncias em linha reta.</p>
+      <button onClick={onClose} className="mt-3 rounded-lg border border-line px-3 py-1 hover:bg-raised">Fechar</button>
     </div>
   );
 }
