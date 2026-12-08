@@ -1,6 +1,6 @@
 import { ArrowLeft, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { geocode, safety, type Data, type LngLat, type Place } from "./data";
+import { geocode, nearestHealth, safety, type Data, type Health, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -16,6 +16,7 @@ function fromUrl(): Place | null {
 
 export function App() {
   const [data, setData] = useState<Data | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState("");
   const [place, setPlace] = useState<Place | null>(fromUrl);
   const [hotspots, setHotspots] = useState(true);
@@ -27,6 +28,13 @@ export function App() {
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then(setData)
       .catch(() => setError("Dados não encontrados. Rode scripts/gerar_celulares.py."));
+  }, []);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/saude.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setHealth)
+      .catch(() => setHealth(null));
   }, []);
 
   function choose(next: Place | null) {
@@ -107,7 +115,7 @@ export function App() {
           </button>
           {form}
           {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+          <Report data={data} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
         </aside>
       )}
 
@@ -131,12 +139,13 @@ const soon = <p className="text-sm text-slate-500">Em breve. Ainda não analisam
 
 interface ReportProps {
   data: Data | null;
+  health: Health | null;
   place: Place;
   hotspots: boolean;
   onHotspots: (value: boolean) => void;
 }
 
-function Report({ data, place, hotspots, onHotspots }: ReportProps) {
+function Report({ data, health, place, hotspots, onHotspots }: ReportProps) {
   const [copied, setCopied] = useState("");
   if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
   const s = safety(data, place.point, hotspots);
@@ -177,7 +186,9 @@ function Report({ data, place, hotspots, onHotspots }: ReportProps) {
       <Card icon={Droplets} title="Alagamento">{soon}</Card>
       <Card icon={TrainFront} title="Transporte">{soon}</Card>
       <Card icon={GraduationCap} title="Escolas">{soon}</Card>
-      <Card icon={HeartPulse} title="Saúde">{soon}</Card>
+      <Card icon={HeartPulse} title="Saúde pública">
+        {health ? <HealthList health={health} point={place.point} /> : soon}
+      </Card>
       <Card icon={Home} title="Preço de venda">{soon}</Card>
 
       <div className="border-t border-white/10 pt-3 text-sm">
@@ -196,6 +207,30 @@ function Report({ data, place, hotspots, onHotspots }: ReportProps) {
   );
 }
 
+const distance = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`);
+
+function HealthList({ health, point }: { health: Health; point: LngLat }) {
+  return (
+    <>
+      <ul className="space-y-2">
+        {nearestHealth(health, point).map((h) => (
+          <li key={h.kind} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <b>{h.label}</b>
+              <span className={h.metres <= h.median ? "text-emerald-300" : "text-amber-300"}>{distance(h.metres)}</span>
+            </div>
+            <div className="text-slate-400">{h.name}</div>
+            <div className="text-xs text-slate-500">Mediana da cidade: {distance(h.median)}</div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        Distância em linha reta. A unidade mais próxima pode não ser a de referência do endereço.
+      </p>
+    </>
+  );
+}
+
 function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
   return (
     <div className={`${panel} absolute right-3 top-16 z-30 w-[min(360px,calc(100%-1.5rem))] p-4 text-sm`}>
@@ -204,6 +239,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Baixamos a planilha de celulares subtraídos da SSP-SP.</li>
         <li>Um script em Python filtra roubos e furtos da capital e agrega por coordenada.</li>
         <li>O navegador soma o que está dentro do raio escolhido.</li>
+        <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>
       </ol>
       <p className="text-slate-400">
         {data && `Período: ${data.period[0]} a ${data.period[1]}. `}

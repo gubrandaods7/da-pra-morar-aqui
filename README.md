@@ -20,6 +20,12 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
+Para o cartão de saúde, baixe o [CNES](https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/CNES/cnes_estabelecimentos_csv.zip) para `data/raw/cnes/cnes.zip` e rode, depois do primeiro comando:
+
+```powershell
+python scripts/gerar_saude.py data/raw/cnes/cnes.zip
+```
+
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 ## Plano
@@ -37,7 +43,8 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | GeoSampa (alagamento e risco) | Não acessada: a rede usada não conectou |
 | ITBI (Prefeitura) | Não acessada: o site respondeu 403 ao download automático |
 | GTFS SPTrans | Pendente: exige cadastro |
-| INEP, CNES, IBGE | Pendente |
+| CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
+| INEP, IBGE | Pendente |
 
 ### SSP-SP
 

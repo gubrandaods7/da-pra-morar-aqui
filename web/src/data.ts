@@ -66,3 +66,29 @@ export async function geocode(query: string): Promise<Place | null> {
   const [hit] = await response.json();
   return hit ? { point: [Number(hit.lon), Number(hit.lat)], label: query } : null;
 }
+
+export interface Health {
+  median: Record<HealthKind, number>;
+  places: [lon: number, lat: number, kind: HealthKind, sus: number, name: string][];
+}
+export type HealthKind = "ubs" | "hospital" | "urgencia";
+
+const HEALTH_LABELS: Record<HealthKind, string> = {
+  ubs: "UBS",
+  hospital: "Hospital público",
+  urgencia: "Pronto atendimento",
+};
+
+/** Unidade SUS mais próxima de cada tipo, em linha reta. */
+export function nearestHealth(health: Health, [lon, lat]: LngLat) {
+  return (Object.keys(HEALTH_LABELS) as HealthKind[]).map((kind) => {
+    let name = "";
+    let metres = Infinity;
+    for (const p of health.places) {
+      if (p[2] !== kind || !p[3]) continue;
+      const d = Math.hypot((p[0] - lon) * KX * cos(lat), (p[1] - lat) * KY);
+      if (d < metres) [metres, name] = [d, p[4]];
+    }
+    return { kind, label: HEALTH_LABELS[kind], name, metres, median: health.median[kind] };
+  });
+}
