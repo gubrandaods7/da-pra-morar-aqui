@@ -2,11 +2,12 @@
  * Contagens que dependem do raio escolhido no slider, comparadas com a cidade no mesmo raio.
  * A referência é uma amostra dos locais urbanos (pontos com boletim de celular).
  */
-import { visiblePoints, type Accidents, type Data, type Flood, type LngLat, type Transit } from "./data";
+import { visiblePoints, type Accidents, type Data, type Flood, type LngLat, type Transit, type Vehicles } from "./data";
 import { cityDistribution, Grid, percentile, quantile } from "./radius";
 
 type Theft = readonly [number, number, number, number];
 type Crash = readonly [number, number, number, number];
+type Car = readonly [number, number, number, number, number];
 
 export interface Indexes {
   refs: LngLat[];
@@ -15,13 +16,14 @@ export interface Indexes {
   crashes: Grid<Crash> | null;
   floods: Grid<LngLat> | null;
   stops: Grid<LngLat> | null;
+  cars: Grid<Car> | null;
 }
 
 export interface Area extends Indexes {
   radius: number;
 }
 
-export function buildIndexes(data: Data | null, crashes: Accidents | null, flood: Flood | null, transit: Transit | null): Indexes {
+export function buildIndexes(data: Data | null, crashes: Accidents | null, flood: Flood | null, transit: Transit | null, cars: Vehicles | null): Indexes {
   return {
     refs: data ? data.points.filter((_, i) => i % 20 === 0).map((p) => [p[0], p[1]] as LngLat) : [],
     thefts: data && new Grid<Theft>(visiblePoints(data, true)),
@@ -29,6 +31,7 @@ export function buildIndexes(data: Data | null, crashes: Accidents | null, flood
     crashes: crashes && new Grid<Crash>(crashes.points),
     floods: flood && new Grid<LngLat>(flood.points),
     stops: transit && transit.stops.length ? new Grid<LngLat>(transit.stops) : null,
+    cars: cars && new Grid<Car>(cars.points),
   };
 }
 
@@ -86,4 +89,24 @@ export function busStops(area: Area, point: LngLat) {
   const count = area.stops.sum(point, r);
   const ref = cityDistribution(`onibus:${r}`, area.refs, (q) => area.stops!.sum(q, r));
   return { count, median: quantile(ref, 0.5) };
+}
+
+export function vehicles(area: Area, point: LngLat) {
+  const grid = area.cars!;
+  const r = area.radius;
+  const roubo = grid.sum(point, r, (p) => p[2]);
+  const furto = grid.sum(point, r, (p) => p[3]);
+  const moto = grid.sum(point, r, (p) => p[4]);
+  const total = roubo + furto;
+  const ref = cityDistribution(`veiculos:${r}`, area.refs, (q) => grid.sum(q, r, (p) => p[2] + p[3]));
+  const pct = percentile(ref, total);
+  const level =
+    pct > 85
+      ? ({ status: "bad", text: "Muito acima da mediana" } as const)
+      : pct > 60
+        ? ({ status: "warn", text: "Acima da mediana" } as const)
+        : pct > 40
+          ? ({ status: "ok", text: "Perto da mediana" } as const)
+          : ({ status: "good", text: "Abaixo da mediana" } as const);
+  return { roubo, furto, moto, total, percentile: pct, median: quantile(ref, 0.5), level } as const;
 }

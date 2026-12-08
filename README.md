@@ -50,6 +50,18 @@ Para os acidentes, baixe a base do [Infosiga](https://infosiga.detran.sp.gov.br/
 python scripts/gerar_acidentes.py data/raw/acidentes/dados_infosiga.zip
 ```
 
+Para roubo e furto de veículos, baixe [VeiculosSubtraidos_2026.xlsx](https://www.ssp.sp.gov.br/assets/estatistica/transparencia/baseDados/veiculosSub/VeiculosSubtraidos_2026.xlsx) (50 MB) em `data/raw/` e rode:
+
+```powershell
+python scripts/gerar_veiculos.py data/raw/veiculos_2026.xlsx
+```
+
+Ciclovias e bicicletários vêm das camadas `via_bicicleta` e `bicicletario_paraciclo` do GeoSampa, salvas pelo navegador em `data/raw/bike/bike.json`:
+
+```powershell
+python scripts/gerar_bike.py
+```
+
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 ## Plano
@@ -74,6 +86,8 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | GeoSampa, lazer e compras | Validada: 116 parques municipais, 56 shoppings, 464 equipamentos de cultura, 555 de esporte e 975 feiras. Parques estaduais não estão na camada |
 | INEP, Censo da Educação Superior 2024 | Validada: 147 de 151 instituições com sede e curso presencial na capital localizadas (99,8% das matrículas presenciais têm sede aqui). Um ponto por instituição, não por campus |
 | Infosiga (Detran-SP), acidentes de trânsito | Validada: 26.219 acidentes com vítima na capital em 12 meses, 87% com local |
+| SSP-SP, veículos subtraídos 2026 | Validada: 28.234 carros e motos roubados ou furtados com local (jan–out), um por boletim |
+| GeoSampa, vias para bicicleta e bicicletários | Validada: 2.135 trechos (720 km de ciclofaixa, 192 km de ciclovia, 43 km de ciclorrota) e 121 bicicletários |
 | IBGE, Censo | Pendente |
 
 ### SSP-SP

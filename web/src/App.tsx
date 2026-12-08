@@ -1,15 +1,15 @@
 import {
-  ArrowLeft, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  ArrowLeft, Bike as BikeIcon, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
   TrainFront, Trees, University, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { accidents, buildIndexes, busStops, floods, safety, type Area } from "./area";
+import { accidents, buildIndexes, busStops, floods, safety, vehicles, type Area } from "./area";
 import {
-  geocode, insideCity, LEISURE_LABELS, nearestColleges, nearestHealth, nearestLeisure, nearestSchools,
+  geocode, insideCity, LANE_LABELS, LEISURE_LABELS, nearestBike, nearestColleges, nearestHealth, nearestLeisure, nearestSchools,
   transit, type Accidents, type Boundary, type Colleges, type Data, type Flood, type Health, type Leisure,
-  type LngLat, type Place, type Schools, type Transit,
+  type Bike, type LngLat, type Place, type Schools, type Transit, type Vehicles,
 } from "./data";
-import { Map } from "./Map";
+import { Map, type Group } from "./Map";
 
 const panel = "rounded-2xl border border-line bg-panel shadow-2xl backdrop-blur";
 const fmt = (n: number) => n.toLocaleString("pt-BR");
@@ -57,6 +57,8 @@ interface Sources {
   colleges: Colleges | null;
   transit: Transit | null;
   schools: Schools | null;
+  cars: Vehicles | null;
+  bike: Bike | null;
 }
 
 export function App() {
@@ -70,6 +72,8 @@ export function App() {
     colleges: useData<Colleges>("faculdades"),
     transit: useData<Transit>("transporte"),
     schools: useData<Schools>("escolas"),
+    cars: useData<Vehicles>("veiculos"),
+    bike: useData<Bike>("bike"),
   };
   const boundary = useData<Boundary>("limite");
   const [theme, setTheme] = useTheme();
@@ -77,12 +81,15 @@ export function App() {
   const [hotspots, setHotspots] = useState(true);
   const [radius, setRadius] = useState(500);
   const indexes = useMemo(
-    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit),
+    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit, sources.cars),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sources.data, sources.crashes, sources.flood, sources.transit],
+    [sources.data, sources.crashes, sources.flood, sources.transit, sources.cars],
   );
   const area: Area = { ...indexes, radius };
   const [about, setAbout] = useState(false);
+  // card aberto no painel: o mapa mostra só as camadas dele
+  const [focus, setFocus] = useState<string | null>(null);
+  const focused = TOPICS.find((t) => t.id === focus && t.layers);
   const [busy, setBusy] = useState(false);
 
   function choose(next: Place | null) {
@@ -92,6 +99,7 @@ export function App() {
     }
     setPlace(next);
     setError("");
+    if (!next) setFocus(null);
     const hash = next
       ? `#${new URLSearchParams({ lat: next.point[1].toFixed(5), lon: next.point[0].toFixed(5), q: next.label })}`
       : location.pathname;
@@ -146,6 +154,9 @@ export function App() {
         health={sources.health}
         transit={sources.transit}
         schools={sources.schools}
+        cars={sources.cars}
+        bike={sources.bike}
+        focus={focused ? { label: focused.title, groups: focused.layers! } : null}
         boundary={boundary}
         hotspots={hotspots}
         radius={radius}
@@ -196,7 +207,7 @@ export function App() {
             {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <Report key={place.point.join()} sources={sources} area={area} place={place} hotspots={hotspots} onHotspots={setHotspots} onRadius={setRadius} />
+            <Report key={place.point.join()} sources={sources} area={area} place={place} hotspots={hotspots} onHotspots={setHotspots} onRadius={setRadius} onFocus={setFocus} />
           </div>
         </aside>
       )}
@@ -238,6 +249,8 @@ interface Topic {
   icon: LucideIcon;
   summary: (c: Ctx) => Summary | null;
   detail: (c: Ctx) => ReactNode;
+  /** camadas do mapa que ficam visíveis com o card aberto */
+  layers?: Group[];
 }
 
 const near = (metres: number, median: number): Pick<Summary, "status" | "label"> =>
@@ -252,6 +265,7 @@ const near = (metres: number, median: number): Pick<Summary, "status" | "label">
 const TOPICS: Topic[] = [
   {
     id: "transit",
+    layers: ["transit"],
     title: "Transporte",
     icon: TrainFront,
     summary: ({ transit: t, point }) => {
@@ -264,7 +278,20 @@ const TOPICS: Topic[] = [
     detail: ({ transit: t, point, area }) => t && <TransitDetail data={t} point={point} area={area} />,
   },
   {
+    id: "bike",
+    layers: ["bike"],
+    title: "Bicicleta",
+    icon: BikeIcon,
+    summary: ({ bike, point, area }) => {
+      if (!bike) return null;
+      const b = nearestBike(bike, point, area.radius);
+      return { ...near(b.lane.metres, bike.median), value: `${LANE_LABELS[b.lane.kind]} a ${distance(b.lane.metres)}` };
+    },
+    detail: ({ bike, point, area }) => bike && <BikeDetail data={bike} point={point} area={area} />,
+  },
+  {
     id: "security",
+    layers: ["crime"],
     title: "Celular",
     icon: Shield,
     summary: ({ data, point, hotspots, area }) => {
@@ -275,7 +302,20 @@ const TOPICS: Topic[] = [
     detail: (c) => c.data && c.area.thefts && <SecurityDetail {...c} data={c.data} />,
   },
   {
+    id: "vehicles",
+    layers: ["vehicles"],
+    title: "Veículos",
+    icon: Car,
+    summary: ({ cars, point, area }) => {
+      if (!cars || !area.cars) return null;
+      const v = vehicles(area, point);
+      return { status: v.level.status, label: v.level.text, value: `${fmt(v.total)} carros e motos levados em ${distance(area.radius)}` };
+    },
+    detail: ({ cars, point, area }) => cars && area.cars && <VehicleDetail data={cars} point={point} area={area} />,
+  },
+  {
     id: "accidents",
+    layers: ["traffic"],
     title: "Trânsito",
     icon: CarFront,
     summary: ({ crashes, point, area }) => {
@@ -287,6 +327,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "flood",
+    layers: ["flood"],
     title: "Alagamento",
     icon: Droplets,
     summary: ({ flood, point, area }) => {
@@ -301,6 +342,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "schools",
+    layers: ["schools"],
     title: "Escolas",
     icon: GraduationCap,
     summary: ({ schools, point }) => {
@@ -312,6 +354,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "health",
+    layers: ["health"],
     title: "Saúde",
     icon: HeartPulse,
     summary: ({ health, point }) => {
@@ -323,6 +366,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "leisure",
+    layers: ["leisure", "culture", "shops"],
     title: "Lazer",
     icon: Trees,
     summary: ({ leisure, point }) => {
@@ -334,6 +378,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "colleges",
+    layers: ["colleges"],
     title: "Faculdades",
     icon: University,
     summary: ({ colleges, point }) => {
@@ -360,10 +405,15 @@ interface ReportProps {
   hotspots: boolean;
   onHotspots: (value: boolean) => void;
   onRadius: (value: number) => void;
+  onFocus: (topic: string | null) => void;
 }
 
-function Report({ sources, area, place, hotspots, onHotspots, onRadius }: ReportProps) {
+function Report({ sources, area, place, hotspots, onHotspots, onRadius, onFocus }: ReportProps) {
   const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    onFocus(open);
+    return () => onFocus(null);
+  }, [open, onFocus]);
   const [copied, setCopied] = useState("");
   const ctx: Ctx = { ...sources, point: place.point, area, hotspots, onHotspots };
   const rows = TOPICS.map((topic) => ({ topic, summary: topic.summary(ctx) }));
@@ -485,7 +535,7 @@ function RadiusSlider({ value, onChange }: { value: number; onChange: (v: number
         onBlur={commit}
         className="w-full accent-[var(--accent)]"
       />
-      <p className="text-[11px] text-faint">Vale para celular, trânsito, alagamento e pontos de ônibus. A cidade é medida no mesmo raio.</p>
+      <p className="text-[11px] text-faint">Vale para celular, veículos, trânsito, alagamento, ônibus e ciclovias. A cidade é medida no mesmo raio.</p>
     </div>
   );
 }
@@ -545,6 +595,60 @@ function SecurityDetail({ data, point, area, hotspots, onHotspots }: { data: Dat
       <Source>
         SSP-SP, {data.period[0]} a {data.period[1]}. Mais gente circulando tende a gerar mais boletins; o número não mede o
         risco por pessoa.
+      </Source>
+    </>
+  );
+}
+
+function VehicleDetail({ data, point, area }: { data: Vehicles; point: LngLat; area: Area }) {
+  const v = vehicles(area, point);
+  return (
+    <>
+      <Big>
+        {fmt(v.total)} veículos levados a até {distance(area.radius)}: {fmt(v.roubo)} roubados e {fmt(v.furto)} furtados.
+        {v.total > 0 && ` ${Math.round((v.moto / v.total) * 100)}% eram motos.`}
+      </Big>
+      <div className="my-4 h-2 rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500">
+        <div className="relative -top-1 h-4 w-1 rounded bg-ink" style={{ marginLeft: `${v.percentile}%` }} />
+      </div>
+      <p className="text-sm text-muted">
+        Acima de cerca de {v.percentile}% das áreas comparadas. Mediana da cidade: {fmt(v.median)}.
+      </p>
+      <Source>
+        SSP-SP, {data.period[0]} a {data.period[1]}. Conta cada veículo uma vez por boletim; veículos recuperados depois
+        continuam contando. Ruas com muito carro estacionado tendem a ter mais registros.
+      </Source>
+    </>
+  );
+}
+
+function BikeDetail({ data, point, area }: { data: Bike; point: LngLat; area: Area }) {
+  const b = nearestBike(data, point, area.radius);
+  const km = (m: number) => (m / 1000).toFixed(1).replace(".", ",");
+  return (
+    <>
+      <ul>
+        <Row
+          label={LANE_LABELS[b.lane.kind]}
+          metres={b.lane.metres}
+          median={data.median}
+          name={b.lane.name || "Sem nome"}
+          note={`Mediana da cidade: ${distance(data.median)}`}
+        />
+        {b.rack.name && (
+          <Row
+            label={b.rack.kind === "paraciclo" ? "Paraciclo" : "Bicicletário"}
+            metres={b.rack.metres}
+            median={Infinity}
+            name={b.rack.name}
+            note={b.rack.spots ? `${b.rack.spots} vagas` : undefined}
+          />
+        )}
+      </ul>
+      <p className="mt-2 text-sm">{km(b.inside)} km de via para bicicleta a até {distance(area.radius)}.</p>
+      <Source>
+        GeoSampa (CET): {fmt(data.km.ciclofaixa)} km de ciclofaixa, {fmt(data.km.ciclovia)} km de ciclovia e{" "}
+        {fmt(data.km.ciclorrota)} km de ciclorrota na cidade. Bicicletários são os de estações e terminais.
       </Source>
     </>
   );

@@ -1,10 +1,10 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Ambulance, Baby, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { Ambulance, Baby, Bike, Car, CircleParking, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
+import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Bike as BikeData, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit, type Vehicles, LANE_LABELS } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -19,7 +19,8 @@ const feature = (coordinates: LngLat | [number, number], properties: Record<stri
 });
 
 type Kind =
-  | "roubo" | "furto" | "alagamento" | "acidente" | "fatal"
+  | "roubo" | "furto" | "veic_roubo" | "veic_furto" | "alagamento" | "acidente" | "fatal"
+  | "ciclovia" | "ciclofaixa" | "ciclorrota" | "bicicletario"
   | "ubs" | "hospital" | "urgencia"
   | "publica" | "infantil" | "particular"
   | "metro" | "trem" | "terminal" | "onibus"
@@ -27,12 +28,14 @@ type Kind =
   | "biblioteca" | "centro_cultural" | "museu" | "palco"
   | "shopping" | "feira"
   | "fac_publica" | "fac_particular";
-type Group = "crime" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
+export type Group = "crime" | "vehicles" | "bike" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
 
 // cada item da legenda: lugares viram ícones, ocorrências continuam pontos
-const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean; area?: boolean }> = {
+const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean; area?: boolean; line?: "solid" | "dashed" }> = {
   roubo: { group: "crime", label: "Roubo", color: "#f43f5e", Icon: Smartphone, place: false },
   furto: { group: "crime", label: "Furto", color: "#38bdf8", Icon: Smartphone, place: false },
+  veic_roubo: { group: "vehicles", label: "Roubo", color: "#fb7185", Icon: Car, place: false },
+  veic_furto: { group: "vehicles", label: "Furto", color: "#818cf8", Icon: Car, place: false },
   acidente: { group: "traffic", label: "Com feridos", color: "#fcd34d", Icon: CarFront, place: false },
   fatal: { group: "traffic", label: "Com morte", color: "#dc2626", Icon: CarFront, place: false },
   alagamento: { group: "flood", label: "Ocorrência", color: "#a78bfa", Icon: Droplets, place: false },
@@ -46,6 +49,10 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   trem: { group: "transit", label: "Trem", color: "#fb923c", Icon: TrainFront, place: true },
   terminal: { group: "transit", label: "Terminal", color: "#facc15", Icon: BusFront, place: true },
   onibus: { group: "transit", label: "Ponto de ônibus", color: "#cbd5e1", Icon: Bus, place: true },
+  ciclovia: { group: "bike", label: "Ciclovia", color: "#22c55e", Icon: Bike, place: false, line: "solid" },
+  ciclofaixa: { group: "bike", label: "Ciclofaixa", color: "#14b8a6", Icon: Bike, place: false, line: "solid" },
+  ciclorrota: { group: "bike", label: "Ciclorrota", color: "#14b8a6", Icon: Bike, place: false, line: "dashed" },
+  bicicletario: { group: "bike", label: "Bicicletário", color: "#5eead4", Icon: CircleParking, place: true },
   fac_publica: { group: "colleges", label: "Pública", color: "#7dd3fc", Icon: University, place: true },
   fac_particular: { group: "colleges", label: "Particular", color: "#f0abfc", Icon: University, place: true },
   parque: { group: "leisure", label: "Parque", color: "#4ade80", Icon: Trees, place: false, area: true },
@@ -59,11 +66,13 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   feira: { group: "shops", label: "Feira livre", color: "#bef264", Icon: Carrot, place: true },
 };
 const KINDS = Object.keys(ITEMS) as Kind[];
-const START_OFF: Kind[] = ["esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
+const START_OFF: Kind[] = ["veic_roubo", "veic_furto", "ciclovia", "ciclofaixa", "ciclorrota", "bicicletario", "esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
 const HEAT_FADE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 12.5, 0.75, 14, 0];
 
 const GROUPS: Record<Group, { label: string; source: string; Icon?: LucideIcon }> = {
   crime: { label: "Celular roubado ou furtado", source: "SSP-SP", Icon: Smartphone },
+  vehicles: { label: "Carro e moto levados", source: "SSP-SP", Icon: Car },
+  bike: { label: "Bicicleta", source: "GeoSampa", Icon: Bike },
   traffic: { label: "Acidentes de trânsito", source: "Infosiga", Icon: CarFront },
   flood: { label: "Alagamento", source: "Defesa Civil", Icon: Droplets },
   health: { label: "Saúde pública", source: "CNES", Icon: Stethoscope },
@@ -144,6 +153,10 @@ interface Props {
   health: Health | null;
   transit: Transit | null;
   schools: Schools | null;
+  cars: Vehicles | null;
+  bike: BikeData | null;
+  /** card aberto no painel: só as camadas dele ficam visíveis */
+  focus: { label: string; groups: Group[] } | null;
   boundary: Boundary | null;
   hotspots: boolean;
   radius: number;
@@ -151,7 +164,7 @@ interface Props {
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ theme, data, flood, crashes, leisure, colleges, health, transit, schools, boundary, hotspots, radius, point, onPick }: Props) {
+export function Map({ theme, data, flood, crashes, leisure, colleges, health, transit, schools, cars, bike, focus, boundary, hotspots, radius, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -165,6 +178,13 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Group | null>(null);
   const [heatOnly, setHeatOnly] = useState(false);
+  // com um card aberto, vale o foco; senão, a escolha do painel
+  const groupsKey = focus?.groups.join() ?? "";
+  const hidden = useMemo(
+    () => (focus ? new Set(KINDS.filter((k) => !focus.groups.includes(ITEMS[k].group))) : off),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [groupsKey, off],
+  );
 
   useEffect(() => {
     const instance = new maplibregl.Map({
@@ -204,7 +224,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     });
     canvas.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
-    const interactive = ["thefts", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
+    const interactive = ["thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
@@ -238,7 +258,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         filter: ["==", ["get", "part"], "outside"],
         paint: { "line-color": LOOK[theme].edge, "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
-      for (const id of ["parks", "leisure", "colleges", "thefts", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
+      for (const id of ["parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       // parques por baixo de tudo
@@ -261,6 +281,18 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         minzoom: 13,
         layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
         paint: { "text-color": LOOK[theme].park, "text-halo-color": LOOK[theme].halo, "text-halo-width": 1.5 },
+      });
+      instance.addLayer({
+        id: "bike-lanes",
+        type: "line",
+        source: "bike-lanes",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": ["match", ["get", "kind"], "ciclovia", ITEMS.ciclovia.color, ITEMS.ciclofaixa.color],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1, 15, 3, 18, 6],
+          "line-dasharray": ["match", ["get", "kind"], "ciclorrota", ["literal", [1.5, 1.5]], ["literal", [1, 0]]],
+          "line-opacity": 0.9,
+        },
       });
       instance.addLayer({
         id: "heat",
@@ -288,6 +320,19 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
           "circle-color": ["case", [">=", ["get", "r"], ["get", "f"]], ITEMS.roubo.color, ITEMS.furto.color],
           "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 3, 10, 12],
           "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.5, 0.85],
+          "circle-stroke-color": "#0b0f14",
+          "circle-stroke-width": 0.5,
+        },
+      });
+      instance.addLayer({
+        id: "vehicles",
+        type: "circle",
+        source: "vehicles",
+        minzoom: 12,
+        paint: {
+          "circle-color": ["case", [">=", ["get", "r"], ["get", "f"]], ITEMS.veic_roubo.color, ITEMS.veic_furto.color],
+          "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 2.5, 8, 10],
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 13, 0.85],
           "circle-stroke-color": "#0b0f14",
           "circle-stroke-width": 0.5,
         },
@@ -343,6 +388,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
       instance.addLayer({ id: "leisure", source: "leisure", minzoom: 13, ...places(15.5, false, theme) });
       instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false, theme) });
       instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false, theme) });
+      instance.addLayer({ id: "racks", source: "racks", minzoom: 12, ...places(15, false, theme) });
       instance.addLayer({ id: "stations", source: "stations", ...places(13, true, theme) });
       // faculdades por cima dos outros ícones, um pouco maiores: são poucas e fáceis de perder
       const college = places(13, true, theme);
@@ -376,8 +422,8 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     setSource(
       "thefts",
       visiblePoints(data, hotspots).flatMap(([lon, lat, r0, f0]) => {
-        const r = off.has("roubo") ? 0 : r0;
-        const f = off.has("furto") ? 0 : f0;
+        const r = hidden.has("roubo") ? 0 : r0;
+        const f = hidden.has("furto") ? 0 : f0;
         if (!r && !f) return [];
         return feature([lon, lat], {
           n: r + f,
@@ -387,7 +433,40 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         });
       }),
     );
-  }, [ready, data, hotspots, off]);
+  }, [ready, data, hotspots, hidden]);
+
+  useEffect(() => {
+    if (!ready || !cars) return;
+    setSource(
+      "vehicles",
+      cars.points.flatMap(([lon, lat, r0, f0, moto]) => {
+        const r = hidden.has("veic_roubo") ? 0 : r0;
+        const f = hidden.has("veic_furto") ? 0 : f0;
+        if (!r && !f) return [];
+        const parts = [r && `${r} ${r > 1 ? "roubados" : "roubado"}`, f && `${f} ${f > 1 ? "furtados" : "furtado"}`].filter(Boolean).join(" e ");
+        return feature([lon, lat], { n: r + f, r, f, tip: `Veículos ${parts} neste ponto${moto ? ` (${moto} ${moto > 1 ? "motos" : "moto"})` : ""}` });
+      }),
+    );
+  }, [ready, cars, hidden]);
+
+  useEffect(() => {
+    if (!ready || !bike) return;
+    setSource(
+      "bike-lanes",
+      bike.lanes.map(([kind, name, line]) => ({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: line },
+        // ciclopassarela é um trecho de ciclovia sobre ponte ou viaduto
+        properties: { kind: kind === "ciclopassarela" ? "ciclovia" : kind, tip: `${LANE_LABELS[kind]}${name ? `: ${name}` : ""}` },
+      })),
+    );
+    setSource(
+      "racks",
+      bike.racks.map(([lon, lat, kind, name, spots]) =>
+        feature([lon, lat], { kind: "bicicletario", name, tip: `${kind === "paraciclo" ? "Paraciclo" : "Bicicletário"}: ${name}${spots ? ` · ${spots} vagas` : ""}` }),
+      ),
+    );
+  }, [ready, bike]);
 
   useEffect(() => {
     if (!ready || !flood) return;
@@ -501,18 +580,18 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     const apply = () => {
       const visible = (layer: string, on: boolean) =>
         instance.getLayer(layer) && instance.setLayoutProperty(layer, "visibility", on ? "visible" : "none");
-      visible("floods", !off.has("alagamento"));
-      visible("stops", !off.has("onibus"));
-      visible("stops-icon", !off.has("onibus"));
-      const crime = !(off.has("roubo") && off.has("furto"));
+      visible("floods", !hidden.has("alagamento"));
+      visible("stops", !hidden.has("onibus"));
+      visible("stops-icon", !hidden.has("onibus"));
+      const crime = !(hidden.has("roubo") && hidden.has("furto"));
       visible("heat", crime);
       visible("thefts", crime && !heatOnly);
       // no modo calor a mancha fica em qualquer zoom; no modo pontos ela cede lugar aos boletins
       instance.setLayerZoomRange("heat", 0, heatOnly ? 24 : 15);
       instance.setPaintProperty("heat", "heatmap-opacity", heatOnly ? 0.8 : HEAT_FADE);
-      for (const layer of ["parks-fill", "parks-line", "parks-label"]) visible(layer, !off.has("parque"));
-      for (const layer of ["stations", "health", "schools", "accidents", "leisure", "colleges"]) {
-        const kinds = KINDS.filter((kind) => !off.has(kind));
+      for (const layer of ["parks-fill", "parks-line", "parks-label"]) visible(layer, !hidden.has("parque"));
+      for (const layer of ["stations", "health", "schools", "accidents", "leisure", "colleges", "racks", "bike-lanes"]) {
+        const kinds = KINDS.filter((kind) => !hidden.has(kind));
         if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
       }
     };
@@ -522,7 +601,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     } catch {
       instance.once("idle", apply);
     }
-  }, [ready, off, heatOnly]);
+  }, [ready, hidden, heatOnly]);
 
   // o círculo acompanha o slider; o mapa só se move quando o endereço muda
   useEffect(() => {
@@ -567,6 +646,12 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
       add("roubo", p[2]);
       add("furto", p[3]);
     });
+    cars?.points.forEach((p) => {
+      add("veic_roubo", p[2]);
+      add("veic_furto", p[3]);
+    });
+    bike?.lanes.forEach((l) => add(l[0] === "ciclopassarela" ? "ciclovia" : l[0]));
+    if (bike) result.bicicletario = bike.racks.length;
     if (flood) result.alagamento = flood.points.length;
     crashes?.points.forEach((p) => add(p[2] ? "fatal" : "acidente"));
     if (leisure) result.parque = leisure.parks.length;
@@ -577,7 +662,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     transit?.stations.forEach((p) => add(p[2]));
     if (transit) result.onibus = transit.stops.length;
     return result;
-  }, [data, flood, crashes, leisure, colleges, health, schools, transit]);
+  }, [data, cars, bike, flood, crashes, leisure, colleges, health, schools, transit]);
 
   const setAll = (kinds: Kind[]) => setOff(new Set(kinds));
   const groups = Object.keys(GROUPS) as Group[];
@@ -590,11 +675,20 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
           <Layers size={15} className="text-accent" />
           Camadas
           <span className="ml-auto font-normal text-faint">
-            {KINDS.length - off.size} de {KINDS.length}
+            {KINDS.length - hidden.size} de {KINDS.length}
           </span>
           <ChevronDown size={15} className={`text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
         </button>
-        {open && (
+        {focus && (
+          <div className="flex items-center gap-2 border-t border-line bg-accent/10 px-3 py-2 text-ink">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+            <span className="min-w-0 flex-1">
+              Mostrando só <b className="font-semibold">{focus.label}</b>
+              <span className="block text-[10px] text-faint">Volte ao resumo para ver todas as camadas</span>
+            </span>
+          </div>
+        )}
+        {open && !focus && (
           <>
             <div className="flex gap-1 border-t border-line px-3 py-2">
               {[
@@ -669,12 +763,14 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
                         )}
                         <div className="flex flex-col gap-1">
                           {kinds.map((kind) => {
-                            const { label, color, Icon, place, area } = ITEMS[kind];
+                            const { label, color, Icon, place, area, line } = ITEMS[kind];
                             const hidden = off.has(kind);
                             return (
                               <label key={kind} className="flex cursor-pointer items-center gap-2 rounded-md py-0.5 hover:text-ink">
                                 <input type="checkbox" checked={!hidden} onChange={() => toggle(kind)} className="accent-[var(--accent)]" />
-                                {area ? (
+                                {line ? (
+                                  <span className="w-4" style={{ borderTop: `3px ${line} ${color}` }} />
+                                ) : area ? (
                                   <span className="h-3 w-3 rounded-sm border" style={{ background: `${color}40`, borderColor: color }} />
                                 ) : place ? (
                                   <span className="grid h-4 w-4 place-items-center rounded-full" style={{ background: color }}>

@@ -314,3 +314,68 @@ export function nearestColleges(data: Colleges, [lon, lat]: LngLat) {
     return { kind, label: kind === "publica" ? "Faculdade pública" : "Faculdade particular", ...best, count, median: data.median[kind] };
   });
 }
+
+/* ---------- veículos (SSP-SP) ---------- */
+
+export interface Vehicles {
+  period: [string, string];
+  total: number;
+  motoShare: number;
+  /** [lon, lat, roubos, furtos, motos] */
+  points: [number, number, number, number, number][];
+}
+
+/* ---------- bicicleta (GeoSampa) ---------- */
+
+export type LaneKind = "ciclovia" | "ciclofaixa" | "ciclorrota" | "ciclopassarela";
+export interface Bike {
+  /** distância mediana da cidade até a via de bicicleta mais próxima */
+  median: number;
+  km: Record<LaneKind, number>;
+  lanes: [LaneKind, string, LngLat[]][];
+  /** [lon, lat, bicicletario | paraciclo, local, vagas] */
+  racks: [number, number, string, string, number][];
+}
+
+export const LANE_LABELS: Record<LaneKind, string> = {
+  ciclovia: "Ciclovia",
+  ciclofaixa: "Ciclofaixa",
+  ciclorrota: "Ciclorrota",
+  ciclopassarela: "Ciclopassarela",
+};
+
+/** Via de bicicleta mais próxima, metros de via dentro do raio e bicicletário mais próximo. */
+export function nearestBike(bike: Bike, [lon, lat]: LngLat, radius: number) {
+  const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
+  const ky = 110_750;
+  let best = { metres: Infinity, kind: "ciclofaixa" as LaneKind, name: "" };
+  let inside = 0;
+  for (const [kind, name, line] of bike.lanes) {
+    for (let i = 1; i < line.length; i++) {
+      const ax = (line[i - 1][0] - lon) * kx, ay = (line[i - 1][1] - lat) * ky;
+      const bx = (line[i][0] - lon) * kx, by = (line[i][1] - lat) * ky;
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d < best.metres) best = { metres: d, kind, name };
+      // trecho dentro do raio, por amostragem: basta para um total em km
+      if (d <= radius) {
+        const len = Math.sqrt(len2);
+        const steps = Math.max(1, Math.ceil(len / 25));
+        let n = 0;
+        for (let s = 0; s < steps; s++) {
+          const u = (s + 0.5) / steps;
+          if (Math.hypot(ax + u * dx, ay + u * dy) <= radius) n++;
+        }
+        inside += (len * n) / steps;
+      }
+    }
+  }
+  let rack = { metres: Infinity, name: "", kind: "", spots: 0 };
+  for (const [x, y, kind, name, spots] of bike.racks) {
+    const d = Math.hypot((x - lon) * kx, (y - lat) * ky);
+    if (d < rack.metres) rack = { metres: d, name, kind, spots };
+  }
+  return { lane: { ...best, metres: Math.round(best.metres) }, inside: Math.round(inside), rack: { ...rack, metres: Math.round(rack.metres) } };
+}
