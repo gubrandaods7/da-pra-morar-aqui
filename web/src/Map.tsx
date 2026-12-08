@@ -103,17 +103,17 @@ const HEAT_FADE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"]
 const GROUPS: Record<Group, { label: string; source: string; Icon?: LucideIcon }> = {
   crime: { label: "Celular roubado ou furtado", source: "SSP-SP", Icon: Smartphone },
   vehicles: { label: "Carro e moto levados", source: "SSP-SP", Icon: Car },
-  bike: { label: "Bicicleta", source: "GeoSampa", Icon: Bike },
+  bike: { label: "Bicicleta", source: "Prefeitura", Icon: Bike },
   people: { label: "Quem mora (densidade)", source: "IBGE", Icon: Users },
-  traffic: { label: "Acidentes de trânsito", source: "Infosiga", Icon: CarFront },
+  traffic: { label: "Acidentes de trânsito", source: "Detran-SP", Icon: CarFront },
   flood: { label: "Alagamento", source: "Defesa Civil", Icon: Droplets },
-  health: { label: "Saúde pública", source: "CNES", Icon: Stethoscope },
-  schools: { label: "Escolas", source: "GeoSampa", Icon: School },
-  transit: { label: "Transporte", source: "GeoSampa", Icon: TrainFront },
-  colleges: { label: "Faculdades (sede)", source: "INEP", Icon: University },
-  leisure: { label: "Parques e esporte", source: "GeoSampa", Icon: Trees },
-  culture: { label: "Cultura", source: "GeoSampa", Icon: Palette },
-  shops: { label: "Compras", source: "GeoSampa", Icon: ShoppingBag },
+  health: { label: "Saúde pública", source: "SUS", Icon: Stethoscope },
+  schools: { label: "Escolas", source: "Prefeitura", Icon: School },
+  transit: { label: "Transporte", source: "Metrô, CPTM e SPTrans", Icon: TrainFront },
+  colleges: { label: "Faculdades (sede)", source: "MEC (INEP)", Icon: University },
+  leisure: { label: "Parques e esporte", source: "Prefeitura", Icon: Trees },
+  culture: { label: "Cultura", source: "Prefeitura", Icon: Palette },
+  shops: { label: "Compras", source: "Prefeitura", Icon: ShoppingBag },
 };
 
 // desenha o ícone do lucide dentro de um círculo colorido, em resolução dobrada

@@ -663,7 +663,7 @@ function BikeDetail({ data, point, area }: { data: Bike; point: LngLat; area: Ar
       </ul>
       <p className="mt-2 text-sm">{km(b.inside)} km de via para bicicleta a até {distance(area.radius)}.</p>
       <Source>
-        GeoSampa (CET): {fmt(data.km.ciclofaixa)} km de ciclofaixa, {fmt(data.km.ciclovia)} km de ciclovia e{" "}
+        Rede cicloviária da Prefeitura (GeoSampa): {fmt(data.km.ciclofaixa)} km de ciclofaixa, {fmt(data.km.ciclovia)} km de ciclovia e{" "}
         {fmt(data.km.ciclorrota)} km de ciclorrota na cidade. Bicicletários são os de estações e terminais.
       </Source>
     </>
@@ -744,7 +744,7 @@ function FloodDetail({ flood, point, area }: { flood: Flood; point: LngLat; area
         {count} {count === 1 ? "ocorrência" : "ocorrências"} a até {distance(area.radius)}. A mais próxima está a {distance(nearest)}.
       </Big>
       <Source>
-        Defesa Civil via GeoSampa, {flood.period[0]} a {flood.period[1]}. Em {shareWithout}% dos locais comparados não
+        Defesa Civil, pelo portal de mapas da Prefeitura (GeoSampa), {flood.period[0]} a {flood.period[1]}. Em {shareWithout}% dos locais comparados não
         há registro no raio. Ausência de registro não garante que não alaga.
       </Source>
     </>
@@ -783,7 +783,7 @@ function TransitDetail({ data, point, area }: { data: Transit; point: LngLat; ar
           {stops.count} pontos de ônibus a até {distance(area.radius)} (mediana da cidade no mesmo raio: {stops.median}).
         </p>
       )}
-      <Source>GeoSampa. Distância em linha reta, não a pé.</Source>
+      <Source>Estações do Metrô e da CPTM e pontos de ônibus da SPTrans, pelo portal de mapas da Prefeitura (GeoSampa). Distância em linha reta, não a pé.</Source>
     </>
   );
 }
@@ -804,7 +804,7 @@ function SchoolDetail({ data, point }: { data: Schools; point: LngLat }) {
           />
         ))}
       </ul>
-      <Source>GeoSampa. Distância em linha reta. A matrícula na rede pública segue o zoneamento, não a escola mais próxima.</Source>
+      <Source>Cadastro de escolas da Prefeitura (GeoSampa). Distância em linha reta. A matrícula na rede pública segue o zoneamento, não a escola mais próxima.</Source>
     </>
   );
 }
@@ -871,7 +871,7 @@ function LeisureDetail({ data, point }: { data: Leisure; point: LngLat }) {
         />
       </ul>
       <Source>
-        GeoSampa. Distância em linha reta; no parque, até a borda. Parques estaduais (Villa-Lobos, Juventude, Água Branca)
+        Parques municipais do Plano Diretor e equipamentos da Prefeitura (GeoSampa). Distância em linha reta; no parque, até a borda. Parques estaduais (Villa-Lobos, Juventude, Água Branca)
         ainda não entram.
       </Source>
     </>
@@ -896,7 +896,8 @@ function About({ onClose }: { onClose: () => void }) {
     ["Celular e veículos", "boletins de roubo e furto da Polícia (SSP-SP), 2026"],
     ["Trânsito", "acidentes com vítima do Detran-SP, últimos 12 meses"],
     ["Alagamento", "ocorrências da Defesa Civil"],
-    ["Transporte, bicicleta, escolas e lazer", "Prefeitura de São Paulo (GeoSampa)"],
+    ["Transporte", "estações do Metrô e da CPTM, pontos de ônibus da SPTrans"],
+    ["Bicicleta, escolas, parques e lazer", "cadastros da Prefeitura de São Paulo"],
     ["Saúde", "unidades do SUS (Ministério da Saúde)"],
     ["Faculdades", "Ministério da Educação (INEP)"],
     ["Quem mora", "Censo 2022 do IBGE"],
@@ -919,7 +920,9 @@ function About({ onClose }: { onClose: () => void }) {
         ))}
       </ul>
       <p className="text-faint">
-        Só a cidade de São Paulo. Tudo vem de dados públicos oficiais. Distâncias são em linha reta, e ocorrências
+        Os dados da Prefeitura, do Metrô, da CPTM, da SPTrans e da Defesa Civil vêm do GeoSampa, o portal oficial de
+        mapas da Prefeitura, que reúne informações de vários órgãos. Só a cidade de São Paulo. Tudo vem de dados
+        públicos oficiais. Distâncias são em linha reta, e ocorrências
         mostram o que foi registrado: use como ponto de partida e visite o lugar.
       </p>
       <button onClick={onClose} className="mt-3 rounded-lg border border-line px-3 py-1 hover:bg-raised">Fechar</button>
