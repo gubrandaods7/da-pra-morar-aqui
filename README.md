@@ -66,7 +66,10 @@ Para o perfil dos moradores, baixe do [FTP do IBGE](https://ftp.ibge.gov.br/Cens
 
 ```powershell
 python scripts/gerar_censo.py
+python scripts/gerar_setores.py
 ```
+
+O segundo gera os polígonos simplificados dos setores (cerca de 3 MB, 1 MB comprimido) para a camada de densidade; o app só baixa esse arquivo quando a camada é ligada.
 
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 

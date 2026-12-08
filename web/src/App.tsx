@@ -394,6 +394,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "profile",
+    layers: ["people"],
     title: "Quem mora",
     icon: Users,
     summary: ({ census, point, area }) => {

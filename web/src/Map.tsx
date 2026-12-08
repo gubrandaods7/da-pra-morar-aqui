@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Ambulance, Baby, Bike, Car, CircleParking, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { Ambulance, Baby, Bike, Car, CircleParking, Users, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Bike as BikeData, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit, type Vehicles, LANE_LABELS } from "./data";
@@ -21,6 +21,7 @@ const feature = (coordinates: LngLat | [number, number], properties: Record<stri
 type Kind =
   | "roubo" | "furto" | "veic_roubo" | "veic_furto" | "alagamento" | "acidente" | "fatal"
   | "ciclovia" | "ciclofaixa" | "ciclorrota" | "bicicletario"
+  | "densidade"
   | "ubs" | "hospital" | "urgencia"
   | "publica" | "infantil" | "particular"
   | "metro" | "trem" | "terminal" | "onibus"
@@ -28,7 +29,7 @@ type Kind =
   | "biblioteca" | "centro_cultural" | "museu" | "palco"
   | "shopping" | "feira"
   | "fac_publica" | "fac_particular";
-export type Group = "crime" | "vehicles" | "bike" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
+export type Group = "crime" | "vehicles" | "bike" | "people" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
 
 // cada item da legenda: lugares viram ícones, ocorrências continuam pontos
 const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean; area?: boolean; line?: "solid" | "dashed" }> = {
@@ -53,6 +54,7 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   ciclofaixa: { group: "bike", label: "Ciclofaixa", color: "#14b8a6", Icon: Bike, place: false, line: "solid" },
   ciclorrota: { group: "bike", label: "Ciclorrota", color: "#14b8a6", Icon: Bike, place: false, line: "dashed" },
   bicicletario: { group: "bike", label: "Bicicletário", color: "#5eead4", Icon: CircleParking, place: true },
+  densidade: { group: "people", label: "Moradores por km²", color: "#a855f7", Icon: Users, place: false, area: true },
   fac_publica: { group: "colleges", label: "Pública", color: "#7dd3fc", Icon: University, place: true },
   fac_particular: { group: "colleges", label: "Particular", color: "#f0abfc", Icon: University, place: true },
   parque: { group: "leisure", label: "Parque", color: "#4ade80", Icon: Trees, place: false, area: true },
@@ -66,13 +68,43 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   feira: { group: "shops", label: "Feira livre", color: "#bef264", Icon: Carrot, place: true },
 };
 const KINDS = Object.keys(ITEMS) as Kind[];
-const START_OFF: Kind[] = ["veic_roubo", "veic_furto", "ciclovia", "ciclofaixa", "ciclorrota", "bicicletario", "esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
+const START_OFF: Kind[] = ["densidade", "veic_roubo", "veic_furto", "ciclovia", "ciclofaixa", "ciclorrota", "bicicletario", "esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
+// faixas de moradores por km² em cada setor censitário, do claro ao escuro
+const DENSITY = [
+  { upTo: 5_000, color: "#f3e8ff", label: "até 5 mil" },
+  { upTo: 15_000, color: "#d8b4fe", label: "5 a 15 mil" },
+  { upTo: 30_000, color: "#a855f7", label: "15 a 30 mil" },
+  { upTo: 60_000, color: "#7e22ce", label: "30 a 60 mil" },
+  { upTo: Infinity, color: "#4c1d95", label: "mais de 60 mil" },
+];
+const DENSITY_COLOR: maplibregl.ExpressionSpecification = [
+  "step", ["get", "d"], DENSITY[0].color,
+  ...DENSITY.slice(0, -1).flatMap((b, i) => [b.upTo, DENSITY[i + 1].color]),
+] as unknown as maplibregl.ExpressionSpecification;
+
+interface Sectors {
+  districts: string[];
+  sectors: [density: number, people: number, district: number, rings: number[][]][];
+}
+/** Anéis em inteiros de 1e-5 grau, com o primeiro ponto absoluto e os demais como diferença. */
+const decodeRing = (ring: number[]) => {
+  const out: [number, number][] = [];
+  let x = 0, y = 0;
+  for (let i = 0; i < ring.length; i += 2) {
+    x += ring[i];
+    y += ring[i + 1];
+    out.push([x / 1e5, y / 1e5]);
+  }
+  return out;
+};
+
 const HEAT_FADE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 12.5, 0.75, 14, 0];
 
 const GROUPS: Record<Group, { label: string; source: string; Icon?: LucideIcon }> = {
   crime: { label: "Celular roubado ou furtado", source: "SSP-SP", Icon: Smartphone },
   vehicles: { label: "Carro e moto levados", source: "SSP-SP", Icon: Car },
   bike: { label: "Bicicleta", source: "GeoSampa", Icon: Bike },
+  people: { label: "Quem mora (densidade)", source: "IBGE", Icon: Users },
   traffic: { label: "Acidentes de trânsito", source: "Infosiga", Icon: CarFront },
   flood: { label: "Alagamento", source: "Defesa Civil", Icon: Droplets },
   health: { label: "Saúde pública", source: "CNES", Icon: Stethoscope },
@@ -178,6 +210,8 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Group | null>(null);
   const [heatOnly, setHeatOnly] = useState(false);
+  // a malha dos setores é pesada: só baixa quando a camada é ligada
+  const [sectors, setSectors] = useState<Sectors | null>(null);
   // com um card aberto, vale o foco; senão, a escolha do painel
   const groupsKey = focus?.groups.join() ?? "";
   const hidden = useMemo(
@@ -224,6 +258,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     });
     canvas.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
+    const hoverOnly = ["sectors-fill"];
     const interactive = ["thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
@@ -232,7 +267,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
       pick.current([e.lngLat.lng, e.lngLat.lat]);
     });
     instance.on("mousemove", (e: maplibregl.MapMouseEvent) => {
-      const [hit] = instance.queryRenderedFeatures(e.point, { layers: interactive });
+      const [hit] = instance.queryRenderedFeatures(e.point, { layers: [...interactive, ...hoverOnly].filter((id) => instance.getLayer(id)) });
       instance.getCanvas().style.cursor = hit ? "pointer" : "";
       if (!hit) return void popup.remove();
       popup.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(instance);
@@ -258,10 +293,23 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         filter: ["==", ["get", "part"], "outside"],
         paint: { "line-color": LOOK[theme].edge, "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
-      for (const id of ["parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
+      for (const id of ["sectors", "parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
-      // parques por baixo de tudo
+      // densidade por baixo de tudo, depois os parques
+      instance.addLayer({
+        id: "sectors-fill",
+        type: "fill",
+        source: "sectors",
+        paint: { "fill-color": DENSITY_COLOR, "fill-opacity": theme === "dark" ? 0.5 : 0.55 },
+      });
+      instance.addLayer({
+        id: "sectors-line",
+        type: "line",
+        source: "sectors",
+        minzoom: 14,
+        paint: { "line-color": LOOK[theme].halo, "line-width": 0.5, "line-opacity": 0.6 },
+      });
       instance.addLayer({
         id: "parks-fill",
         type: "fill",
@@ -468,6 +516,33 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     );
   }, [ready, bike]);
 
+  const wantSectors = !hidden.has("densidade");
+  useEffect(() => {
+    if (!wantSectors || sectors) return;
+    fetch(`${import.meta.env.BASE_URL}data/setores.json`)
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then(setSectors)
+      .catch(() => {});
+  }, [wantSectors, sectors]);
+
+  useEffect(() => {
+    if (!ready || !sectors) return;
+    const fmt = (n: number) => n.toLocaleString("pt-BR");
+    setSource(
+      "sectors",
+      sectors.sectors.map(([d, people, district, rings]) => ({
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: rings.map(decodeRing) },
+        properties: {
+          d,
+          tip: people
+            ? `${fmt(people)} moradores · ${fmt(Math.round(d / 100) * 100)} hab/km² · ${sectors.districts[district]} (Censo 2022)`
+            : `Sem moradores · ${sectors.districts[district]} (Censo 2022)`,
+        },
+      })),
+    );
+  }, [ready, sectors]);
+
   useEffect(() => {
     if (!ready || !flood) return;
     setSource("floods", flood.points.map((p) => feature(p, { tip: "Ocorrência de alagamento (Defesa Civil)" })));
@@ -590,6 +665,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
       instance.setLayerZoomRange("heat", 0, heatOnly ? 24 : 15);
       instance.setPaintProperty("heat", "heatmap-opacity", heatOnly ? 0.8 : HEAT_FADE);
       for (const layer of ["parks-fill", "parks-line", "parks-label"]) visible(layer, !hidden.has("parque"));
+      for (const layer of ["sectors-fill", "sectors-line"]) visible(layer, !hidden.has("densidade"));
       for (const layer of ["stations", "health", "schools", "accidents", "leisure", "colleges", "racks", "bike-lanes"]) {
         const kinds = KINDS.filter((kind) => !hidden.has(kind));
         if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
@@ -653,6 +729,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     bike?.lanes.forEach((l) => add(l[0] === "ciclopassarela" ? "ciclovia" : l[0]));
     if (bike) result.bicicletario = bike.racks.length;
     if (flood) result.alagamento = flood.points.length;
+    if (sectors) result.densidade = sectors.sectors.length;
     crashes?.points.forEach((p) => add(p[2] ? "fatal" : "acidente"));
     if (leisure) result.parque = leisure.parks.length;
     colleges?.colleges.forEach((p) => add(`fac_${p[2]}`));
@@ -662,7 +739,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     transit?.stations.forEach((p) => add(p[2]));
     if (transit) result.onibus = transit.stops.length;
     return result;
-  }, [data, cars, bike, flood, crashes, leisure, colleges, health, schools, transit]);
+  }, [data, cars, bike, sectors, flood, crashes, leisure, colleges, health, schools, transit]);
 
   const setAll = (kinds: Kind[]) => setOff(new Set(kinds));
   const groups = Object.keys(GROUPS) as Group[];
@@ -759,6 +836,17 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
                                 {mode ? "Mapa de calor" : "Cada boletim"}
                               </button>
                             ))}
+                          </div>
+                        )}
+                        {group === "people" && (
+                          <div className="space-y-0.5">
+                            {DENSITY.map((b) => (
+                              <div key={b.label} className="flex items-center gap-2 text-[11px] text-muted">
+                                <span className="h-2.5 w-4 rounded-sm" style={{ background: b.color }} />
+                                {b.label}
+                              </div>
+                            ))}
+                            <p className="pt-0.5 text-[10px] text-faint">Moradores por km² em cada setor censitário</p>
                           </div>
                         )}
                         <div className="flex flex-col gap-1">
