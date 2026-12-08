@@ -182,7 +182,10 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
       setReady(true);
     });
     map.current = instance;
-    return () => instance.remove();
+    return () => {
+      setReady(false);
+      instance.remove();
+    };
   }, []);
 
   const setSource = (id: string, features: GeoJSON.Feature[]) =>

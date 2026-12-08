@@ -49,7 +49,7 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | GeoSampa, ocorrências de alagamento | Validada: 315 registros de 2026 |
 | ITBI (Prefeitura) | Não acessada: o site respondeu 403 ao download automático |
 | GeoSampa, estações e terminais | Validada: 240 registros em operação |
-| GeoSampa, pontos de ônibus | Pendente: arquivo de 9 MB |
+| GeoSampa, pontos de ônibus | Validada: 22.595 pontos (salvos pelo navegador) |
 | CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
 | INEP, IBGE | Pendente |
 
