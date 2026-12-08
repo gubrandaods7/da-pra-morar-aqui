@@ -1,6 +1,7 @@
-data/
+/data/
 __pycache__/
 .venv/
 .env
 node_modules/
 dist/
+tsconfig.tsbuildinfo
