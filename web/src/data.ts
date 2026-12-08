@@ -291,3 +291,26 @@ export function nearestLeisure(data: Leisure, point: LngLat) {
     feira: group(["feira"]),
   };
 }
+
+export type CollegeKind = "publica" | "particular";
+export interface Colleges {
+  year: number;
+  countRadius: number;
+  median: Record<CollegeKind, { nearest: number; count: number }>;
+  colleges: [lon: number, lat: number, kind: CollegeKind, name: string, acronym: string, students: number][];
+}
+
+/** Faculdade mais próxima de cada tipo (pela sede) e quantas há no raio. */
+export function nearestColleges(data: Colleges, [lon, lat]: LngLat) {
+  return (["publica", "particular"] as CollegeKind[]).map((kind) => {
+    let best = { name: "", acronym: "", students: 0, metres: Infinity };
+    let count = 0;
+    for (const [x, y, k, name, acronym, students] of data.colleges) {
+      if (k !== kind) continue;
+      const d = Math.hypot((x - lon) * KX * cos(lat), (y - lat) * KY);
+      if (d <= data.countRadius) count++;
+      if (d < best.metres) best = { name, acronym, students, metres: d };
+    }
+    return { kind, label: kind === "publica" ? "Faculdade pública" : "Faculdade particular", ...best, count, median: data.median[kind] };
+  });
+}

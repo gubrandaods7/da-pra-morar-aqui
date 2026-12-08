@@ -38,6 +38,12 @@ Para lazer e compras, as camadas do GeoSampa (`equipamento_shopping_center`, `pd
 python scripts/gerar_lazer.py data/raw/lazer
 ```
 
+Para as faculdades, baixe os [microdados do Censo da Educação Superior 2024](https://download.inep.gov.br/microdados/microdados_censo_da_educacao_superior_2024.zip) (INEP, cerca de 460 MB) em `data/raw/faculdades/` e rode o script abaixo. Ele converte o endereço da sede em coordenada pelo Nominatim, uma consulta por segundo, e guarda o resultado em `geocode.json` para não repetir:
+
+```powershell
+python scripts/gerar_faculdades.py data/raw/faculdades/censo_superior_2024.zip
+```
+
 Para os acidentes, baixe a base do [Infosiga](https://infosiga.detran.sp.gov.br/) (Dados abertos, `dados_infosiga.zip`, cerca de 140 MB) em `data/raw/acidentes/` e rode:
 
 ```powershell
@@ -66,8 +72,9 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | GeoSampa, escolas | Validada: 6.906 escolas públicas e particulares |
 | IBGE, limite do município | Validada |
 | GeoSampa, lazer e compras | Validada: 116 parques municipais, 56 shoppings, 464 equipamentos de cultura, 555 de esporte e 975 feiras. Parques estaduais não estão na camada |
+| INEP, Censo da Educação Superior 2024 | Validada: 147 de 151 instituições com sede e curso presencial na capital localizadas (99,8% das matrículas presenciais têm sede aqui). Um ponto por instituição, não por campus |
 | Infosiga (Detran-SP), acidentes de trânsito | Validada: 26.219 acidentes com vítima na capital em 12 meses, 87% com local |
-| INEP, IBGE | Pendente |
+| IBGE, Censo | Pendente |
 
 ### SSP-SP
 

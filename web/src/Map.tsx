@@ -1,10 +1,10 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Ambulance, Baby, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { Ambulance, Baby, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Boundary, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
+import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -25,8 +25,9 @@ type Kind =
   | "metro" | "trem" | "terminal" | "onibus"
   | "parque" | "esporte" | "clube"
   | "biblioteca" | "centro_cultural" | "museu" | "palco"
-  | "shopping" | "feira";
-type Group = "crime" | "traffic" | "flood" | "health" | "schools" | "transit" | "leisure" | "culture" | "shops";
+  | "shopping" | "feira"
+  | "fac_publica" | "fac_particular";
+type Group = "crime" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
 
 // cada item da legenda: lugares viram ícones, ocorrências continuam pontos
 const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean; area?: boolean }> = {
@@ -45,6 +46,8 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   trem: { group: "transit", label: "Trem", color: "#fb923c", Icon: TrainFront, place: true },
   terminal: { group: "transit", label: "Terminal", color: "#facc15", Icon: BusFront, place: true },
   onibus: { group: "transit", label: "Ponto de ônibus", color: "#cbd5e1", Icon: Bus, place: true },
+  fac_publica: { group: "colleges", label: "Pública", color: "#7dd3fc", Icon: University, place: true },
+  fac_particular: { group: "colleges", label: "Particular", color: "#f0abfc", Icon: University, place: true },
   parque: { group: "leisure", label: "Parque", color: "#4ade80", Icon: Trees, place: false, area: true },
   esporte: { group: "leisure", label: "Esporte público", color: "#a3e635", Icon: Dumbbell, place: true },
   clube: { group: "leisure", label: "Clube particular", color: "#86efac", Icon: Trophy, place: true },
@@ -65,6 +68,7 @@ const GROUPS: Record<Group, { label: string; source: string }> = {
   health: { label: "Saúde pública", source: "CNES" },
   schools: { label: "Escolas", source: "GeoSampa" },
   transit: { label: "Transporte", source: "GeoSampa" },
+  colleges: { label: "Faculdades (sede)", source: "INEP" },
   leisure: { label: "Parques e esporte", source: "GeoSampa" },
   culture: { label: "Cultura", source: "GeoSampa" },
   shops: { label: "Compras", source: "GeoSampa" },
@@ -103,6 +107,7 @@ interface Props {
   flood: Flood | null;
   crashes: Accidents | null;
   leisure: Leisure | null;
+  colleges: Colleges | null;
   health: Health | null;
   transit: Transit | null;
   schools: Schools | null;
@@ -112,7 +117,7 @@ interface Props {
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ data, flood, crashes, leisure, health, transit, schools, boundary, hotspots, point, onPick }: Props) {
+export function Map({ data, flood, crashes, leisure, colleges, health, transit, schools, boundary, hotspots, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -132,7 +137,7 @@ export function Map({ data, flood, crashes, leisure, health, transit, schools, b
     });
     instance.addControl(new maplibregl.NavigationControl(), "top-right");
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
-    const interactive = ["thefts", "accidents", "floods", "leisure", "health", "schools", "stations", "stops", "stops-icon"];
+    const interactive = ["thefts", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
@@ -166,7 +171,7 @@ export function Map({ data, flood, crashes, leisure, health, transit, schools, b
         filter: ["==", ["get", "part"], "outside"],
         paint: { "line-color": "#e2e8f0", "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
-      for (const id of ["parks", "leisure", "thefts", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
+      for (const id of ["parks", "leisure", "colleges", "thefts", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       // parques por baixo de tudo
@@ -269,6 +274,7 @@ export function Map({ data, flood, crashes, leisure, health, transit, schools, b
         },
       });
       instance.addLayer({ id: "leisure", source: "leisure", minzoom: 13, ...places(15.5, false) });
+      instance.addLayer({ id: "colleges", source: "colleges", minzoom: 11, ...places(14, true) });
       instance.addLayer({ id: "schools", source: "schools", minzoom: 12.5, ...places(15.5, false) });
       instance.addLayer({ id: "health", source: "health", minzoom: 11.5, ...places(14.5, false) });
       instance.addLayer({ id: "stations", source: "stations", ...places(13, true) });
@@ -312,6 +318,20 @@ export function Map({ data, flood, crashes, leisure, health, transit, schools, b
     if (!ready || !flood) return;
     setSource("floods", flood.points.map((p) => feature(p, { tip: "Ocorrência de alagamento (Defesa Civil)" })));
   }, [ready, flood]);
+
+  useEffect(() => {
+    if (!ready || !colleges) return;
+    setSource(
+      "colleges",
+      colleges.colleges.map(([lon, lat, kind, name, acronym, students]) =>
+        feature([lon, lat], {
+          kind: `fac_${kind}`,
+          name: acronym || name,
+          tip: `Faculdade ${kind === "publica" ? "pública" : "particular"}: ${name} · ${students.toLocaleString("pt-BR")} matrículas presenciais (sede)`,
+        }),
+      ),
+    );
+  }, [ready, colleges]);
 
   useEffect(() => {
     if (!ready || !leisure) return;
@@ -416,7 +436,7 @@ export function Map({ data, flood, crashes, leisure, health, transit, schools, b
       instance.setLayerZoomRange("heat", 0, heatOnly ? 24 : 15);
       instance.setPaintProperty("heat", "heatmap-opacity", heatOnly ? 0.8 : HEAT_FADE);
       for (const layer of ["parks-fill", "parks-line", "parks-label"]) visible(layer, !off.has("parque"));
-      for (const layer of ["stations", "health", "schools", "accidents", "leisure"]) {
+      for (const layer of ["stations", "health", "schools", "accidents", "leisure", "colleges"]) {
         const kinds = KINDS.filter((kind) => !off.has(kind));
         if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
       }
@@ -470,13 +490,14 @@ export function Map({ data, flood, crashes, leisure, health, transit, schools, b
     if (flood) result.alagamento = flood.points.length;
     crashes?.points.forEach((p) => add(p[2] ? "fatal" : "acidente"));
     if (leisure) result.parque = leisure.parks.length;
+    colleges?.colleges.forEach((p) => add(`fac_${p[2]}`));
     leisure?.places.forEach((p) => add(p[2]));
     health?.places.filter((p) => p[3]).forEach((p) => add(p[2]));
     schools?.schools.forEach((p) => add(p[2]));
     transit?.stations.forEach((p) => add(p[2]));
     if (transit) result.onibus = transit.stops.length;
     return result;
-  }, [data, flood, crashes, leisure, health, schools, transit]);
+  }, [data, flood, crashes, leisure, colleges, health, schools, transit]);
 
   return (
     <>

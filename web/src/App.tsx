@@ -1,6 +1,6 @@
-import { ArrowLeft, CarFront, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, Trees, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CarFront, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, Trees, University, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { accidents, floods, geocode, LEISURE_LABELS, nearestLeisure, type Accidents, type Leisure, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
+import { accidents, floods, geocode, LEISURE_LABELS, nearestColleges, nearestLeisure, type Accidents, type Colleges, type Leisure, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -20,6 +20,7 @@ export function App() {
   const [flood, setFlood] = useState<Flood | null>(null);
   const [crashes, setCrashes] = useState<Accidents | null>(null);
   const [leisure, setLeisure] = useState<Leisure | null>(null);
+  const [colleges, setColleges] = useState<Colleges | null>(null);
   const [transitData, setTransit] = useState<Transit | null>(null);
   const [schools, setSchools] = useState<Schools | null>(null);
   const [boundary, setBoundary] = useState<Boundary | null>(null);
@@ -48,6 +49,13 @@ export function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then(setFlood)
       .catch(() => setFlood(null));
+  }, []);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/faculdades.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setColleges)
+      .catch(() => setColleges(null));
   }, []);
 
   useEffect(() => {
@@ -138,6 +146,7 @@ export function App() {
         flood={flood}
         crashes={crashes}
         leisure={leisure}
+        colleges={colleges}
         health={health}
         transit={transitData}
         schools={schools}
@@ -174,7 +183,7 @@ export function App() {
           </button>
           {form}
           {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} schools={schools} transit={transitData} flood={flood} crashes={crashes} leisure={leisure} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+          <Report data={data} schools={schools} transit={transitData} flood={flood} crashes={crashes} leisure={leisure} colleges={colleges} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
         </aside>
       )}
 
@@ -202,6 +211,7 @@ interface ReportProps {
   flood: Flood | null;
   crashes: Accidents | null;
   leisure: Leisure | null;
+  colleges: Colleges | null;
   transit: Transit | null;
   schools: Schools | null;
   place: Place;
@@ -209,7 +219,7 @@ interface ReportProps {
   onHotspots: (value: boolean) => void;
 }
 
-function Report({ data, schools, transit: transitData, flood, crashes, leisure, health, place, hotspots, onHotspots }: ReportProps) {
+function Report({ data, schools, transit: transitData, flood, crashes, leisure, colleges, health, place, hotspots, onHotspots }: ReportProps) {
   const [copied, setCopied] = useState("");
   if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
   const s = safety(data, place.point, hotspots);
@@ -258,6 +268,9 @@ function Report({ data, schools, transit: transitData, flood, crashes, leisure, 
       </Card>
       <Card icon={GraduationCap} title="Escolas">
         {schools ? <SchoolList data={schools} point={place.point} /> : soon}
+      </Card>
+      <Card icon={University} title="Faculdades">
+        {colleges ? <CollegeList data={colleges} point={place.point} /> : soon}
       </Card>
       <Card icon={Trees} title="Lazer e compras">
         {leisure ? <LeisureList data={leisure} point={place.point} /> : soon}
@@ -364,6 +377,35 @@ function FloodSummary({ flood, point }: { flood: Flood; point: LngLat }) {
       <p className="mt-2 text-xs text-slate-500">
         Defesa Civil via GeoSampa, {flood.period[0]} a {flood.period[1]}. Em {flood.shareWithout}% dos locais comparados
         não há registro no raio. Ausência de registro não garante que não alaga.
+      </p>
+    </>
+  );
+}
+
+function CollegeList({ data, point }: { data: Colleges; point: LngLat }) {
+  const km = `${data.countRadius / 1000} km`.replace(".", ",");
+  return (
+    <>
+      <ul className="space-y-2">
+        {nearestColleges(data, point).map((c) => (
+          <li key={c.kind} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <b>{c.label}</b>
+              <span className={c.metres <= c.median.nearest ? "text-emerald-300" : "text-amber-300"}>{distance(c.metres)}</span>
+            </div>
+            <div className="text-slate-400">
+              {c.name}
+              {c.acronym && c.acronym.toLowerCase() !== c.name.toLowerCase() && ` (${c.acronym})`}
+            </div>
+            <div className="text-xs text-slate-500">
+              {fmt(c.students)} matrículas presenciais. {c.count} a até {km} (mediana da cidade: {c.median.count}).
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        Censo da Educação Superior {data.year} (INEP). O censo traz o endereço da sede de cada instituição, não de cada
+        campus: quem tem vários campi aparece num ponto só.
       </p>
     </>
   );
@@ -487,6 +529,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Escolas: equipamentos de educação públicos e particulares do GeoSampa.</li>
         <li>Transporte: estações de metrô e trem, terminais e pontos de ônibus do GeoSampa.</li>
         <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>
+        <li>Faculdades: Censo da Educação Superior (INEP), endereço da sede convertido em coordenada pelo OpenStreetMap.</li>
         <li>Lazer e compras: parques municipais, shoppings, cultura, esporte e feiras livres do GeoSampa.</li>
         <li>Acidentes: sinistros de trânsito com vítima do Infosiga (Detran-SP), últimos 12 meses.</li>
         <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>
