@@ -75,7 +75,7 @@ export type HealthKind = "ubs" | "hospital" | "urgencia";
 
 const HEALTH_LABELS: Record<HealthKind, string> = {
   ubs: "UBS",
-  hospital: "Hospital público",
+  hospital: "Hospital geral público",
   urgencia: "Pronto atendimento",
 };
 
@@ -91,4 +91,16 @@ export function nearestHealth(health: Health, [lon, lat]: LngLat) {
     }
     return { kind, label: HEALTH_LABELS[kind], name, metres, median: health.median[kind] };
   });
+}
+
+export interface Flood {
+  period: [string, string];
+  radius: number;
+  shareWithout: number;
+  points: LngLat[];
+}
+
+export function floods(flood: Flood, [lon, lat]: LngLat) {
+  const distances = flood.points.map((p) => Math.hypot((p[0] - lon) * KX * cos(lat), (p[1] - lat) * KY));
+  return { count: distances.filter((d) => d <= flood.radius).length, nearest: Math.min(...distances) };
 }

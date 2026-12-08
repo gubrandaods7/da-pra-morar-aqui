@@ -14,7 +14,7 @@ from scipy.spatial import cKDTree
 
 OUT = Path(__file__).resolve().parents[1] / "web/public/data/saude.json"
 CRIME = OUT.with_name("celulares.json")
-KINDS = {"1": "ubs", "2": "ubs", "5": "hospital", "7": "hospital", "20": "urgencia", "21": "urgencia", "73": "urgencia"}
+KINDS = {"1": "ubs", "2": "ubs", "5": "hospital", "20": "urgencia", "21": "urgencia", "73": "urgencia"}
 
 with zipfile.ZipFile(sys.argv[1]) as z:
     df = pd.read_csv(z.open("cnes_estabelecimentos.csv"), sep=";", encoding="latin-1", dtype=str)

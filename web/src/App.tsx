@@ -1,6 +1,6 @@
 import { ArrowLeft, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { geocode, nearestHealth, safety, type Data, type Health, type LngLat, type Place } from "./data";
+import { floods, geocode, nearestHealth, safety, type Data, type Flood, type Health, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -17,6 +17,7 @@ function fromUrl(): Place | null {
 export function App() {
   const [data, setData] = useState<Data | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
+  const [flood, setFlood] = useState<Flood | null>(null);
   const [error, setError] = useState("");
   const [place, setPlace] = useState<Place | null>(fromUrl);
   const [hotspots, setHotspots] = useState(true);
@@ -35,6 +36,13 @@ export function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then(setHealth)
       .catch(() => setHealth(null));
+  }, []);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/alagamento.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setFlood)
+      .catch(() => setFlood(null));
   }, []);
 
   function choose(next: Place | null) {
@@ -115,7 +123,7 @@ export function App() {
           </button>
           {form}
           {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+          <Report data={data} flood={flood} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
         </aside>
       )}
 
@@ -140,12 +148,13 @@ const soon = <p className="text-sm text-slate-500">Em breve. Ainda não analisam
 interface ReportProps {
   data: Data | null;
   health: Health | null;
+  flood: Flood | null;
   place: Place;
   hotspots: boolean;
   onHotspots: (value: boolean) => void;
 }
 
-function Report({ data, health, place, hotspots, onHotspots }: ReportProps) {
+function Report({ data, flood, health, place, hotspots, onHotspots }: ReportProps) {
   const [copied, setCopied] = useState("");
   if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
   const s = safety(data, place.point, hotspots);
@@ -183,7 +192,9 @@ function Report({ data, health, place, hotspots, onHotspots }: ReportProps) {
         </label>
       </Card>
 
-      <Card icon={Droplets} title="Alagamento">{soon}</Card>
+      <Card icon={Droplets} title="Alagamento">
+        {flood ? <FloodSummary flood={flood} point={place.point} /> : soon}
+      </Card>
       <Card icon={TrainFront} title="Transporte">{soon}</Card>
       <Card icon={GraduationCap} title="Escolas">{soon}</Card>
       <Card icon={HeartPulse} title="Saúde pública">
@@ -204,6 +215,28 @@ function Report({ data, health, place, hotspots, onHotspots }: ReportProps) {
         <Link2 size={16} aria-hidden /> {copied || "Copiar link"}
       </button>
     </div>
+  );
+}
+
+function FloodSummary({ flood, point }: { flood: Flood; point: LngLat }) {
+  const { count, nearest } = floods(flood, point);
+  const [text, color] =
+    count === 0
+      ? ["Nenhum registro por perto", "text-emerald-300"]
+      : count < 3
+        ? ["Há registros por perto", "text-amber-300"]
+        : ["Vários registros por perto", "text-rose-400"];
+  return (
+    <>
+      <p className={`text-xl font-semibold ${color}`}>{text}</p>
+      <p className="text-sm">
+        {count} {count === 1 ? "ocorrência" : "ocorrências"} a até {flood.radius} m. A mais próxima está a {distance(nearest)}.
+      </p>
+      <p className="mt-2 text-xs text-slate-500">
+        Defesa Civil via GeoSampa, {flood.period[0]} a {flood.period[1]}. Em {flood.shareWithout}% dos locais comparados
+        não há registro no raio. Ausência de registro não garante que não alaga.
+      </p>
+    </>
   );
 }
 
@@ -239,6 +272,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Baixamos a planilha de celulares subtraídos da SSP-SP.</li>
         <li>Um script em Python filtra roubos e furtos da capital e agrega por coordenada.</li>
         <li>O navegador soma o que está dentro do raio escolhido.</li>
+        <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>
         <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>
       </ol>
       <p className="text-slate-400">

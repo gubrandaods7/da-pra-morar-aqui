@@ -26,6 +26,12 @@ Para o cartão de saúde, baixe o [CNES](https://s3.sa-east-1.amazonaws.com/ckan
 python scripts/gerar_saude.py data/raw/cnes/cnes.zip
 ```
 
+Para o alagamento, abra no navegador o [serviço do GeoSampa](http://wfs.geosampa.prefeitura.sp.gov.br/geoserver/geoportal/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=geoportal:risco_ocorrencia_alagamento&outputFormat=application/json&srsName=EPSG:4326), salve como `data/raw/alagamento/alagamento.json` e rode:
+
+```powershell
+python scripts/gerar_alagamento.py data/raw/alagamento/alagamento.json
+```
+
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 ## Plano
@@ -40,7 +46,7 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | Base | Situação |
 |---|---|
 | SSP-SP, celulares subtraídos 2026 | Validada |
-| GeoSampa (alagamento e risco) | Não acessada: a rede usada não conectou |
+| GeoSampa, ocorrências de alagamento | Validada: 315 registros de 2026 |
 | ITBI (Prefeitura) | Não acessada: o site respondeu 403 ao download automático |
 | GTFS SPTrans | Pendente: exige cadastro |
 | CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
