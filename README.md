@@ -4,7 +4,7 @@ Raio-x do entorno de um endereço em São Paulo, feito com dados públicos.
 
 **Status:** primeiro mapa (roubo e furto de celular num raio de 500 m), rodando localmente.
 
-Stack: Python (pandas, SciPy), TypeScript, Vite, MapLibre GL.
+Stack: Python (pandas, SciPy), TypeScript, React, Tailwind CSS, Vite, MapLibre GL.
 
 ## Rodar o mapa
 
@@ -26,7 +26,8 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 1. Crime, alagamento e transporte
 2. Preço de venda (ITBI)
-3. Escolas, saúde e Censo
+3. Escolas e saúde
+4. Censo
 
 ## Situação dos dados (08/12/2026)
 

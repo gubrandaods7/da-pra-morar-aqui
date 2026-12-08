@@ -3,22 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Raio-x do entorno de um endereço em São Paulo, com dados públicos." />
     <title>Dá pra morar aqui?</title>
   </head>
   <body>
-    <div id="map"></div>
-    <aside>
-      <h1>Dá pra morar aqui?</h1>
-      <p>Roubos e furtos de celular no entorno de um endereço em São Paulo.</p>
-      <form id="search">
-        <input id="query" placeholder="Rua e número" aria-label="Endereço" required />
-        <button>Buscar</button>
-      </form>
-      <p class="hint">Ou clique em um ponto do mapa.</p>
-      <label><input type="checkbox" id="hotspots" checked /> Contar pontos de concentração</label>
-      <div id="result" aria-live="polite">Carregando dados…</div>
-      <small id="source"></small>
-    </aside>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

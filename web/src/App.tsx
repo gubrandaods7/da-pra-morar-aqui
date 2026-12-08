@@ -1,0 +1,216 @@
+import { ArrowLeft, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { geocode, safety, type Data, type LngLat, type Place } from "./data";
+import { Map } from "./Map";
+
+const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
+const fmt = (n: number) => n.toLocaleString("pt-BR");
+
+function fromUrl(): Place | null {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const lat = Number(params.get("lat"));
+  const lon = Number(params.get("lon"));
+  if (!lat || !lon) return null;
+  return { point: [lon, lat], label: params.get("q") || "Ponto no mapa" };
+}
+
+export function App() {
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState("");
+  const [place, setPlace] = useState<Place | null>(fromUrl);
+  const [hotspots, setHotspots] = useState(true);
+  const [about, setAbout] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/celulares.json`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then(setData)
+      .catch(() => setError("Dados não encontrados. Rode scripts/gerar_celulares.py."));
+  }, []);
+
+  function choose(next: Place | null) {
+    setPlace(next);
+    setError("");
+    const hash = next
+      ? `#${new URLSearchParams({ lat: next.point[1].toFixed(5), lon: next.point[0].toFixed(5), q: next.label })}`
+      : location.pathname;
+    history.replaceState(null, "", hash);
+  }
+
+  async function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = String(new FormData(event.currentTarget).get("q")).trim();
+    if (!query) return;
+    setBusy(true);
+    setError("");
+    try {
+      const found = await geocode(query);
+      if (found) choose(found);
+      else setError("Endereço não encontrado em São Paulo.");
+    } catch {
+      setError("A busca falhou. Clique em um ponto do mapa.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const form = (
+    <form onSubmit={search} className="flex gap-2">
+      <input
+        name="q"
+        required
+        aria-label="Endereço em São Paulo"
+        placeholder="Rua e número"
+        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-4 py-3 outline-none focus:border-emerald-400"
+      />
+      <button className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 font-medium text-slate-950 hover:bg-emerald-300">
+        <Search size={18} aria-hidden />
+        <span className="hidden sm:inline">{busy ? "Buscando…" : "Analisar"}</span>
+      </button>
+    </form>
+  );
+
+  return (
+    <main className="relative h-full overflow-hidden">
+      <Map
+        data={data}
+        hotspots={hotspots}
+        point={place?.point ?? null}
+        onPick={(point: LngLat) => choose({ point, label: "Ponto no mapa" })}
+      />
+
+      <button
+        onClick={() => setAbout(!about)}
+        className={`${panel} absolute right-14 top-3 z-20 flex items-center gap-2 px-3 py-2 text-sm`}
+      >
+        <Info size={16} aria-hidden /> Como funciona
+      </button>
+
+      {!place && (
+        <section className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
+          <div className={`${panel} pointer-events-auto w-full max-w-xl p-6 sm:p-8`}>
+            <p className="text-sm font-medium text-emerald-300">Dá pra morar aqui?</p>
+            <h1 className="mb-2 mt-1 text-3xl font-semibold sm:text-4xl">Onde você quer morar?</h1>
+            <p className="mb-5 text-slate-400">Veja o que os dados públicos dizem sobre o entorno antes de assinar.</p>
+            {form}
+            <p className="mt-3 text-sm text-slate-500">Ou clique em um ponto do mapa de São Paulo.</p>
+            {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
+          </div>
+        </section>
+      )}
+
+      {place && (
+        <aside className={`${panel} absolute bottom-0 left-0 z-10 max-h-[60%] w-full overflow-auto p-4 md:bottom-3 md:left-3 md:top-3 md:max-h-none md:w-[400px]`}>
+          <button onClick={() => choose(null)} className="mb-3 flex items-center gap-1 text-sm text-slate-400 hover:text-white">
+            <ArrowLeft size={16} aria-hidden /> Início
+          </button>
+          {form}
+          {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
+          <Report data={data} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+        </aside>
+      )}
+
+      {about && <About data={data} onClose={() => setAbout(false)} />}
+    </main>
+  );
+}
+
+function Card({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+      <h3 className="mb-1 flex items-center gap-2 text-sm text-slate-400">
+        <Icon size={16} aria-hidden /> {title}
+      </h3>
+      {children}
+    </div>
+  );
+}
+
+const soon = <p className="text-sm text-slate-500">Em breve. Ainda não analisamos este tema.</p>;
+
+interface ReportProps {
+  data: Data | null;
+  place: Place;
+  hotspots: boolean;
+  onHotspots: (value: boolean) => void;
+}
+
+function Report({ data, place, hotspots, onHotspots }: ReportProps) {
+  const [copied, setCopied] = useState("");
+  if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
+  const s = safety(data, place.point, hotspots);
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setCopied("Link copiado");
+    } catch {
+      setCopied("Copie o endereço da barra do navegador");
+    }
+  }
+
+  return (
+    <div aria-live="polite" className="mt-4 space-y-3">
+      <div>
+        <p className="text-sm text-slate-400">{place.label}</p>
+        <h2 className="text-2xl font-semibold leading-tight">{s.level.headline}</h2>
+      </div>
+
+      <Card icon={Shield} title="Segurança do celular">
+        <p className={`text-xl font-semibold ${s.level.color}`}>{s.level.text}</p>
+        <p className="text-sm">
+          {fmt(s.total)} boletins a até {data.radius} m: {fmt(s.roubo)} roubos e {fmt(s.furto)} furtos.
+        </p>
+        <div className="my-3 h-2 rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500">
+          <div className="relative -top-1 h-4 w-1 rounded bg-white" style={{ marginLeft: `${s.percentile}%` }} />
+        </div>
+        <p className="text-sm text-slate-400">
+          Acima de cerca de {s.percentile}% das áreas comparadas. Mediana da cidade: {fmt(s.median)}.
+        </p>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-400">
+          <input type="checkbox" checked={hotspots} onChange={(e) => onHotspots(e.target.checked)} />
+          Contar pontos de concentração
+        </label>
+      </Card>
+
+      <Card icon={Droplets} title="Alagamento">{soon}</Card>
+      <Card icon={TrainFront} title="Transporte">{soon}</Card>
+      <Card icon={GraduationCap} title="Escolas">{soon}</Card>
+      <Card icon={HeartPulse} title="Saúde">{soon}</Card>
+      <Card icon={Home} title="Preço de venda">{soon}</Card>
+
+      <div className="border-t border-white/10 pt-3 text-sm">
+        <h3 className="font-medium">Antes de fechar, verifique</h3>
+        <ul className="mt-1 list-disc pl-5 text-slate-400">
+          <li>Visite à noite e no fim de semana.</li>
+          <li>Pergunte a vizinhos e porteiros onde evitam usar o celular.</li>
+          <li>Pergunte se a rua já alagou.</li>
+        </ul>
+      </div>
+
+      <button onClick={share} className="flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm hover:bg-white/5">
+        <Link2 size={16} aria-hidden /> {copied || "Copiar link"}
+      </button>
+    </div>
+  );
+}
+
+function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
+  return (
+    <div className={`${panel} absolute right-3 top-16 z-30 w-[min(360px,calc(100%-1.5rem))] p-4 text-sm`}>
+      <h2 className="mb-2 text-base font-semibold">Como funciona</h2>
+      <ol className="mb-3 list-decimal pl-5 text-slate-300">
+        <li>Baixamos a planilha de celulares subtraídos da SSP-SP.</li>
+        <li>Um script em Python filtra roubos e furtos da capital e agrega por coordenada.</li>
+        <li>O navegador soma o que está dentro do raio escolhido.</li>
+      </ol>
+      <p className="text-slate-400">
+        {data && `Período: ${data.period[0]} a ${data.period[1]}. `}
+        Mais gente circulando tende a gerar mais boletins; o número não mede o risco por pessoa. Registros sem
+        coordenada ficam de fora.
+      </p>
+      <button onClick={onClose} className="mt-3 rounded-lg border border-white/15 px-3 py-1">Fechar</button>
+    </div>
+  );
+}

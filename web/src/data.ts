@@ -1,0 +1,68 @@
+export type LngLat = [number, number];
+type Point = [lon: number, lat: number, roubo: number, furto: number];
+
+export interface Data {
+  period: [string, string];
+  radius: number;
+  hotspotMin: number;
+  reference: { all: number[]; noHotspots: number[] };
+  points: Point[];
+}
+
+export interface Place {
+  point: LngLat;
+  label: string;
+}
+
+const KX = 111_320;
+const KY = 110_750;
+const cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
+
+export const visiblePoints = (data: Data, hotspots: boolean) =>
+  data.points.filter((p) => hotspots || p[2] + p[3] < data.hotspotMin);
+
+export function safety(data: Data, [lon, lat]: LngLat, hotspots: boolean) {
+  let roubo = 0;
+  let furto = 0;
+  for (const p of visiblePoints(data, hotspots)) {
+    if (Math.hypot((p[0] - lon) * KX * cos(lat), (p[1] - lat) * KY) <= data.radius) {
+      roubo += p[2];
+      furto += p[3];
+    }
+  }
+  const total = roubo + furto;
+  const ref = data.reference[hotspots ? "all" : "noHotspots"];
+  const percentile = Math.min(ref.filter((v) => v < total).length, 99);
+  const level =
+    percentile > 85
+      ? { text: "Muito acima da mediana", color: "text-rose-400", headline: "Muito roubo e furto de celular por perto" }
+      : percentile > 60
+        ? { text: "Acima da mediana", color: "text-amber-300", headline: "Atenção com o celular nesta região" }
+        : percentile > 40
+          ? { text: "Perto da mediana", color: "text-sky-300", headline: "Roubo e furto de celular no padrão da cidade" }
+          : { text: "Abaixo da mediana", color: "text-emerald-300", headline: "Poucos boletins de celular por perto" };
+  return { roubo, furto, total, median: ref[50], percentile, level };
+}
+
+export function circle([lon, lat]: LngLat, radius: number): GeoJSON.Feature {
+  const ring = Array.from({ length: 65 }, (_, i) => {
+    const a = (i / 64) * 2 * Math.PI;
+    return [lon + (radius * Math.cos(a)) / (KX * cos(lat)), lat + (radius * Math.sin(a)) / KY];
+  });
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
+}
+
+export async function geocode(query: string): Promise<Place | null> {
+  const params = new URLSearchParams({
+    format: "json",
+    limit: "1",
+    countrycodes: "br",
+    bounded: "1",
+    viewbox: "-46.83,-23.35,-46.36,-24.01",
+    q: query,
+  });
+  const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+  if (!response.ok) throw new Error(String(response.status));
+  const [hit] = await response.json();
+  return hit ? { point: [Number(hit.lon), Number(hit.lat)], label: query } : null;
+}
