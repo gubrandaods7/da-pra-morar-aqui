@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, Bike as BikeIcon, Lock, SlidersHorizontal, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  ArrowLeft, Bike as BikeIcon, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
   TrainFront, Trees, University, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -185,8 +185,8 @@ export function App() {
             <p className="text-sm font-medium text-accent">Como é morar aqui?</p>
             <h1 className="mb-2 mt-1 text-3xl font-semibold sm:text-4xl">Onde você quer morar?</h1>
             <p className="mb-5 text-muted">
-              Transporte, segurança, escolas, saúde, lazer e quem mora no entorno, com dados públicos e uma nota
-              ajustada ao que importa para você.
+              Transporte, segurança, escolas, saúde, lazer e quem mora no entorno, comparados com o resto da cidade a
+              partir de dados públicos.
             </p>
             {form(true)}
             <p className="mt-3 text-sm text-faint">Ou clique em um ponto do mapa. Por enquanto, só a cidade de São Paulo (área sem sombra).</p>
@@ -237,8 +237,6 @@ interface Summary {
   label: string;
   /** o número que importa */
   value: string;
-  /** nota de 0 a 100 do tema; sem nota, o tema fica fora do score */
-  score?: number;
 }
 
 interface Ctx extends Sources {
@@ -256,18 +254,9 @@ interface Topic {
   detail: (c: Ctx) => ReactNode;
   /** camadas do mapa que ficam visíveis com o card aberto */
   layers?: Group[];
-  /** risco que aconteceu de fato: sempre entra na nota, com peso fixo */
-  risk?: true;
 }
 
-/** 50 na mediana da cidade, perto de 100 bem mais perto, perto de 0 bem mais longe */
-const closeness = (metres: number, median: number) => Math.round(100 / (1 + Math.pow(Math.max(metres, 0) / Math.max(median, 1), 1.5)));
-
-const near = (metres: number, median: number): Pick<Summary, "status" | "label" | "score"> => ({
-  score: closeness(metres, median),
-  ...nearLabel(metres, median),
-});
-const nearLabel = (metres: number, median: number): Pick<Summary, "status" | "label"> =>
+const near = (metres: number, median: number): Pick<Summary, "status" | "label"> =>
   metres <= median * 0.6
     ? { status: "good", label: "Bem mais perto que a mediana" }
     : metres <= median
@@ -287,7 +276,7 @@ const TOPICS: Topic[] = [
       const r = transit(t, point);
       const rail = r.metro.metres <= r.trem.metres ? { kind: "Metrô", ...r.metro } : { kind: "Trem", ...r.trem };
       const status: Status = r.level.text === "Muito bom" ? "good" : r.level.text === "Bom" ? "ok" : "warn";
-      return { status, label: r.level.text, value: `${rail.kind} ${rail.name} a ${distance(rail.metres)}`, score: closeness(rail.metres, rail.median) };
+      return { status, label: r.level.text, value: `${rail.kind} ${rail.name} a ${distance(rail.metres)}` };
     },
     detail: ({ transit: t, point, area }) => t && <TransitDetail data={t} point={point} area={area} />,
   },
@@ -305,46 +294,42 @@ const TOPICS: Topic[] = [
   },
   {
     id: "security",
-    risk: true,
     layers: ["crime"],
     title: "Celular",
     icon: Shield,
     summary: ({ data, point, hotspots, area }) => {
       if (!data || !area.thefts) return null;
       const s = safety(area, point, hotspots);
-      return { status: s.level.status, label: s.level.text, value: `${fmt(s.total)} roubos e furtos em ${distance(area.radius)}`, score: 100 - s.percentile };
+      return { status: s.level.status, label: s.level.text, value: `${fmt(s.total)} roubos e furtos em ${distance(area.radius)}` };
     },
     detail: (c) => c.data && c.area.thefts && <SecurityDetail {...c} data={c.data} />,
   },
   {
     id: "vehicles",
-    risk: true,
     layers: ["vehicles"],
     title: "Veículos",
     icon: Car,
     summary: ({ cars, point, area }) => {
       if (!cars || !area.cars) return null;
       const v = vehicles(area, point);
-      return { status: v.level.status, label: v.level.text, value: `${fmt(v.total)} carros e motos levados em ${distance(area.radius)}`, score: 100 - v.percentile };
+      return { status: v.level.status, label: v.level.text, value: `${fmt(v.total)} carros e motos levados em ${distance(area.radius)}` };
     },
     detail: ({ cars, point, area }) => cars && area.cars && <VehicleDetail data={cars} point={point} area={area} />,
   },
   {
     id: "accidents",
-    risk: true,
     layers: ["traffic"],
     title: "Trânsito",
     icon: CarFront,
     summary: ({ crashes, point, area }) => {
       if (!crashes || !area.refs.length) return null;
       const a = accidents(area, point);
-      return { status: a.level.status, label: a.level.text, value: `${fmt(a.count)} acidentes com vítima em ${distance(area.radius)}`, score: 100 - a.percentile };
+      return { status: a.level.status, label: a.level.text, value: `${fmt(a.count)} acidentes com vítima em ${distance(area.radius)}` };
     },
     detail: ({ crashes, point, area }) => crashes && area.refs.length > 0 && <AccidentDetail data={crashes} point={point} area={area} />,
   },
   {
     id: "flood",
-    risk: true,
     layers: ["flood"],
     title: "Alagamento",
     icon: Droplets,
@@ -353,8 +338,8 @@ const TOPICS: Topic[] = [
       const { count } = floods(area, flood, point);
       const r = distance(area.radius);
       return count === 0
-        ? { status: "good", label: "Sem registro por perto", value: `Nenhuma ocorrência em ${r}`, score: 100 }
-        : { status: count < 3 ? "warn" : "bad", label: "Há registros por perto", value: `${count} ${count === 1 ? "ocorrência" : "ocorrências"} em ${r}`, score: Math.max(10, 70 - 20 * count) };
+        ? { status: "good", label: "Sem registro por perto", value: `Nenhuma ocorrência em ${r}` }
+        : { status: count < 3 ? "warn" : "bad", label: "Há registros por perto", value: `${count} ${count === 1 ? "ocorrência" : "ocorrências"} em ${r}` };
     },
     detail: ({ flood, point, area }) => flood && area.refs.length > 0 && <FloodDetail flood={flood} point={point} area={area} />,
   },
@@ -428,151 +413,6 @@ const TOPICS: Topic[] = [
   },
 ];
 
-/* ---------- nota do entorno, com pesos do usuário ---------- */
-
-type Weight = 0 | 1 | 2 | 3;
-type Weights = Record<string, Weight>;
-const WEIGHT_LABELS = ["Não importa", "Pouco", "Importa", "Muito"];
-const BALANCED: Weights = {};
-const PRESETS: { label: string; weights: Weights }[] = [
-  { label: "Equilibrado", weights: BALANCED },
-  { label: "Família", weights: { schools: 3, health: 3, leisure: 3, colleges: 0, bike: 1 } },
-  { label: "Sem carro", weights: { transit: 3, bike: 3, health: 2, leisure: 2 } },
-  { label: "Estudante", weights: { colleges: 3, transit: 3, bike: 2, schools: 0, health: 1 } },
-];
-const RISK_WEIGHT: Weight = 2;
-const weightOf = (weights: Weights, id: string): Weight =>
-  TOPICS.find((t) => t.id === id)?.risk ? RISK_WEIGHT : (weights[id] ?? 2);
-const sameWeights = (a: Weights, b: Weights) => TOPICS.every((t) => weightOf(a, t.id) === weightOf(b, t.id));
-
-function useWeights() {
-  const [weights, setWeights] = useState<Weights>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("weights") || "{}");
-    } catch {
-      return {};
-    }
-  });
-  useEffect(() => localStorage.setItem("weights", JSON.stringify(weights)), [weights]);
-  return [weights, setWeights] as const;
-}
-
-const grade = (score: number): { status: Status; text: string } =>
-  score >= 75
-    ? { status: "good", text: "Muito bom para você" }
-    : score >= 60
-      ? { status: "good", text: "Bom para você" }
-      : score >= 45
-        ? { status: "ok", text: "Na média da cidade" }
-        : score >= 30
-          ? { status: "warn", text: "Abaixo da média" }
-          : { status: "bad", text: "Fraco para o que você busca" };
-
-function ScoreCard({ rows }: { rows: { topic: Topic; summary: Summary | null }[] }) {
-  const [weights, setWeights] = useWeights();
-  const [editing, setEditing] = useState(false);
-  const scored = rows.filter((r) => r.summary?.score != null);
-  const total = scored.reduce((acc, r) => acc + weightOf(weights, r.topic.id), 0);
-  const score = total ? Math.round(scored.reduce((acc, r) => acc + r.summary!.score! * weightOf(weights, r.topic.id), 0) / total) : null;
-  const g = score == null ? null : grade(score);
-  const preset = PRESETS.find((p) => sameWeights(p.weights, weights));
-  const ring = 2 * Math.PI * 22;
-
-  return (
-    <div className="rounded-xl border border-line bg-raised p-3">
-      <div className="flex items-center gap-3">
-        <svg width="56" height="56" viewBox="0 0 56 56" className="shrink-0" aria-hidden>
-          <circle cx="28" cy="28" r="22" fill="none" stroke="var(--line)" strokeWidth="5" />
-          {score != null && (
-            <circle
-              cx="28" cy="28" r="22" fill="none" strokeWidth="5" strokeLinecap="round"
-              stroke={`var(--${g!.status === "ok" ? "info" : g!.status})`}
-              strokeDasharray={`${(ring * score) / 100} ${ring}`}
-              transform="rotate(-90 28 28)"
-            />
-          )}
-          <text x="28" y="33" textAnchor="middle" className="fill-[var(--ink)] text-[17px] font-semibold">{score ?? "–"}</text>
-        </svg>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-faint">Nota do entorno · {preset ? preset.label : "Personalizado"}</p>
-          {g ? <p className={`font-semibold ${TONE[g.status].text}`}>{g.text}</p> : <p className="text-faint">Carregando…</p>}
-          <p className="text-[11px] text-faint">50 é a mediana da cidade</p>
-        </div>
-        <button
-          onClick={() => setEditing(!editing)}
-          aria-expanded={editing}
-          className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs ${editing ? "border-accent text-ink" : "border-line text-muted hover:text-ink"}`}
-        >
-          <SlidersHorizontal size={13} aria-hidden /> Pesos
-        </button>
-      </div>
-
-      {editing && (
-        <div className="mt-3 border-t border-line pt-3">
-          <p className="mb-1.5 flex items-center gap-1 text-xs text-muted">
-            <Lock size={11} aria-hidden /> Sempre contam
-          </p>
-          <ul className="mb-3 space-y-1">
-            {scored
-              .filter((r) => r.topic.risk)
-              .map(({ topic, summary }) => (
-                <li key={topic.id} className="flex items-center gap-2 text-xs">
-                  <topic.icon size={13} className="text-muted" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-ink">{topic.title}</span>
-                  <span className="w-6 text-right tabular-nums text-faint" title="Nota do tema">{summary!.score}</span>
-                </li>
-              ))}
-          </ul>
-          <p className="mb-2 text-xs text-muted">O que importa no seu dia a dia?</p>
-          <div className="mb-3 flex flex-wrap gap-1">
-            {PRESETS.map((p) => (
-              <button
-                key={p.label}
-                onClick={() => setWeights(p.weights)}
-                aria-pressed={preset === p}
-                className={`rounded-full border px-2.5 py-0.5 text-xs ${preset === p ? "border-accent bg-accent text-accent-ink" : "border-line text-muted hover:text-ink"}`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <ul className="space-y-1.5">
-            {scored.filter((r) => !r.topic.risk).map(({ topic, summary }) => {
-              const w = weightOf(weights, topic.id);
-              return (
-                <li key={topic.id} className="flex items-center gap-2 text-xs">
-                  <topic.icon size={13} className={w ? "text-muted" : "text-faint"} aria-hidden />
-                  <span className={`min-w-0 flex-1 truncate ${w ? "text-ink" : "text-faint line-through"}`}>{topic.title}</span>
-                  <span className="w-6 text-right tabular-nums text-faint" title="Nota do tema">{summary!.score}</span>
-                  <div role="radiogroup" aria-label={`Peso de ${topic.title}`} className="flex gap-0.5 rounded-md bg-panel p-0.5">
-                    {WEIGHT_LABELS.map((label, i) => (
-                      <button
-                        key={label}
-                        role="radio"
-                        aria-checked={w === i}
-                        title={label}
-                        onClick={() => setWeights({ ...weights, [topic.id]: i as Weight })}
-                        className={`h-5 w-5 rounded text-[10px] ${w === i ? "bg-accent font-semibold text-accent-ink" : "text-faint hover:bg-raised hover:text-ink"}`}
-                      >
-                        {i === 0 ? "–" : "●".repeat(i)}
-                      </button>
-                    ))}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mt-2 text-[11px] leading-relaxed text-faint">
-            Segurança, trânsito e alagamento são o que de fato acontece por perto e entram com peso fixo. Nos outros: – não
-            conta · ● pouco · ●● importa · ●●● muito. Cada tema vale 50 na mediana da cidade. Os pesos ficam salvos neste
-            navegador.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface ReportProps {
   sources: Sources;
   area: Area;
@@ -637,8 +477,6 @@ function Report({ sources, area, place, hotspots, onHotspots, onRadius, onFocus 
           {attention.length === 1 ? "ponto de atenção" : "pontos de atenção"}, comparando com a mediana da cidade.
         </p>
       </div>
-
-      <ScoreCard rows={rows} />
 
       <RadiusSlider value={area.radius} onChange={onRadius} />
 
@@ -874,7 +712,7 @@ function ProfileDetail({ data, point, area }: { data: Census; point: LngLat; are
       </ul>
       <Source>
         IBGE, Censo {data.year}, por setor censitário (conta os setores cujo centro fica no raio). O Censo 2022 ainda não
-        publicou renda por setor. Este tema descreve o entorno e não entra na nota.
+        publicou renda por setor.
       </Source>
     </>
   );
