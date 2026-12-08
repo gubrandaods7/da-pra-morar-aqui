@@ -285,32 +285,63 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
       window.addEventListener("mouseup", up);
     });
     canvas.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
-    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip", offset: 14 });
     const hoverOnly = ["sectors-fill"];
     const interactive = ["thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
+    // folga em volta do cursor: não precisa acertar o pixel exato de um ponto pequeno
+    const SLACK = 8;
+    const near = (p: maplibregl.Point) => {
+      const hits = instance.queryRenderedFeatures(
+        [[p.x - SLACK, p.y - SLACK], [p.x + SLACK, p.y + SLACK]],
+        { layers: interactive.filter((id) => instance.getLayer(id)) },
+      );
+      // o mais próximo do cursor (linhas não têm um ponto só: contam como distância zero)
+      let best: maplibregl.MapGeoJSONFeature | undefined, bestD = Infinity;
+      for (const f of hits) {
+        const d = f.geometry.type === "Point" ? instance.project(f.geometry.coordinates as [number, number]).dist(p) : 0;
+        if (d < bestD) { best = f; bestD = d; }
+      }
+      return best;
+    };
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
-      if (instance.queryRenderedFeatures(e.point, { layers: interactive }).length) return;
+      if (near(e.point)) return;
       pick.current([e.lngLat.lng, e.lngLat.lat]);
     });
     // a dica dos setores cobre a cidade toda: só aparece com o mouse parado e o mapa aproximado
     let dwell: ReturnType<typeof setTimeout> | undefined;
+    let shown = ""; // a dica aberta agora; só mexe no popup quando ela muda, para não piscar
+    const show = (text: string, at: maplibregl.LngLatLike) => {
+      popup.setLngLat(at);
+      if (text !== shown) popup.setText(text);
+      if (!popup.isOpen()) popup.addTo(instance);
+      shown = text;
+    };
+    const hide = () => {
+      popup.remove();
+      shown = "";
+    };
     instance.on("mousemove", (e: maplibregl.MapMouseEvent) => {
       clearTimeout(dwell);
-      const [hit] = instance.queryRenderedFeatures(e.point, { layers: interactive.filter((id) => instance.getLayer(id)) });
+      const hit = near(e.point);
       instance.getCanvas().style.cursor = hit ? "pointer" : "";
-      popup.remove();
-      if (hit) return void popup.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(instance);
+      if (hit) {
+        // pontos: a dica fica presa ao ponto, não ao cursor
+        const at = hit.geometry.type === "Point" ? (hit.geometry.coordinates as [number, number]) : e.lngLat;
+        return show(String(hit.properties.tip), at);
+      }
+      hide();
       if (instance.getZoom() < 14) return;
       dwell = setTimeout(() => {
         const [sector] = instance.queryRenderedFeatures(e.point, { layers: hoverOnly.filter((id) => instance.getLayer(id)) });
-        if (sector) popup.setLngLat(e.lngLat).setText(String(sector.properties.tip)).addTo(instance);
+        if (sector) show(String(sector.properties.tip), e.lngLat);
+        else hide();
       }, 500);
     });
     instance.on("mouseout", () => {
       clearTimeout(dwell);
-      popup.remove();
+      hide();
     });
 
     instance.on("load", async () => {
