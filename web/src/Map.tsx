@@ -266,11 +266,23 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
       if (instance.queryRenderedFeatures(e.point, { layers: interactive }).length) return;
       pick.current([e.lngLat.lng, e.lngLat.lat]);
     });
+    // a dica dos setores cobre a cidade toda: só aparece com o mouse parado e o mapa aproximado
+    let dwell: ReturnType<typeof setTimeout> | undefined;
     instance.on("mousemove", (e: maplibregl.MapMouseEvent) => {
-      const [hit] = instance.queryRenderedFeatures(e.point, { layers: [...interactive, ...hoverOnly].filter((id) => instance.getLayer(id)) });
+      clearTimeout(dwell);
+      const [hit] = instance.queryRenderedFeatures(e.point, { layers: interactive.filter((id) => instance.getLayer(id)) });
       instance.getCanvas().style.cursor = hit ? "pointer" : "";
-      if (!hit) return void popup.remove();
-      popup.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(instance);
+      popup.remove();
+      if (hit) return void popup.setLngLat(e.lngLat).setText(String(hit.properties.tip)).addTo(instance);
+      if (instance.getZoom() < 14) return;
+      dwell = setTimeout(() => {
+        const [sector] = instance.queryRenderedFeatures(e.point, { layers: hoverOnly.filter((id) => instance.getLayer(id)) });
+        if (sector) popup.setLngLat(e.lngLat).setText(String(sector.properties.tip)).addTo(instance);
+      }, 500);
+    });
+    instance.on("mouseout", () => {
+      clearTimeout(dwell);
+      popup.remove();
     });
 
     instance.on("load", async () => {
