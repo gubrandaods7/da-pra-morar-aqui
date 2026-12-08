@@ -183,6 +183,26 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     instance.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
     // rodinha do mouse um pouco mais rápida que o padrão
     instance.scrollZoom.setWheelZoomRate(1 / 300);
+    // segurar a rodinha (botão do meio) e arrastar também move o mapa
+    const canvas = instance.getCanvasContainer();
+    canvas.addEventListener("mousedown", (down: MouseEvent) => {
+      if (down.button !== 1) return;
+      down.preventDefault(); // evita o modo de rolagem automática do navegador
+      let x = down.clientX, y = down.clientY;
+      canvas.style.cursor = "grabbing";
+      const move = (e: MouseEvent) => {
+        instance.panBy([x - e.clientX, y - e.clientY], { duration: 0 });
+        x = e.clientX; y = e.clientY;
+      };
+      const up = () => {
+        canvas.style.cursor = "";
+        window.removeEventListener("mousemove", move);
+        window.removeEventListener("mouseup", up);
+      };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    });
+    canvas.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
     const interactive = ["thefts", "accidents", "floods", "leisure", "colleges", "health", "schools", "stations", "stops", "stops-icon"];
 
