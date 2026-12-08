@@ -2,7 +2,25 @@
 
 Raio-x do entorno de um endereço em São Paulo, feito com dados públicos.
 
-**Status:** validação dos dados. Ainda não há aplicação.
+**Status:** primeiro mapa (roubo e furto de celular num raio de 500 m), rodando localmente.
+
+Stack: Python (pandas, SciPy), TypeScript, Vite, MapLibre GL.
+
+## Rodar o mapa
+
+```powershell
+python scripts/gerar_celulares.py data/raw/celulares_2026.xlsx
+```
+
+```powershell
+npm --prefix web install
+```
+
+```powershell
+npm --prefix web run dev
+```
+
+O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 ## Plano
 
