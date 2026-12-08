@@ -1,4 +1,4 @@
-# Dá pra morar aqui?
+# Como é morar aqui?
 
 Raio-x do entorno de um endereço em São Paulo, feito com dados públicos.
 
@@ -62,6 +62,12 @@ Ciclovias e bicicletários vêm das camadas `via_bicicleta` e `bicicletario_para
 python scripts/gerar_bike.py
 ```
 
+Para o perfil dos moradores, baixe do [FTP do IBGE](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/) a malha `SP_setores_CD2022.gpkg` (malha_com_atributos/setores/gpkg/UF/SP) e `Agregados_por_setores_demografia_BR.zip`, salve em `data/raw/censo/` como `SP_setores.gpkg` e `demografia.zip`, e rode:
+
+```powershell
+python scripts/gerar_censo.py
+```
+
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 ## Plano
@@ -88,7 +94,7 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | Infosiga (Detran-SP), acidentes de trânsito | Validada: 26.219 acidentes com vítima na capital em 12 meses, 87% com local |
 | SSP-SP, veículos subtraídos 2026 | Validada: 28.234 carros e motos roubados ou furtados com local (jan–out), um por boletim |
 | GeoSampa, vias para bicicleta e bicicletários | Validada: 2.135 trechos (720 km de ciclofaixa, 192 km de ciclovia, 43 km de ciclorrota) e 121 bicicletários |
-| IBGE, Censo | Pendente |
+| IBGE, Censo 2022 por setor censitário | Validada: 26.889 setores, 11.451.999 pessoas (bate com o total oficial). Sem renda: o IBGE ainda não publicou rendimento por setor |
 
 ### SSP-SP
 

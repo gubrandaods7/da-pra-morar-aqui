@@ -379,3 +379,14 @@ export function nearestBike(bike: Bike, [lon, lat]: LngLat, radius: number) {
   }
   return { lane: { ...best, metres: Math.round(best.metres) }, inside: Math.round(inside), rack: { ...rack, metres: Math.round(rack.metres) } };
 }
+
+/* ---------- Censo 2022 (IBGE) ---------- */
+
+export interface Census {
+  year: number;
+  people: number;
+  share: { kids: number; young: number; adult: number; old: number; favela: number; perHome: number };
+  districts: string[];
+  /** [lon, lat, pessoas, domicílios, 0-14, 15-29, 30-59, 60+, pessoas em favela, distrito] */
+  points: [number, number, number, number, number, number, number, number, number, number][];
+}

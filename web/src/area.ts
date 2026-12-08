@@ -2,12 +2,13 @@
  * Contagens que dependem do raio escolhido no slider, comparadas com a cidade no mesmo raio.
  * A referência é uma amostra dos locais urbanos (pontos com boletim de celular).
  */
-import { visiblePoints, type Accidents, type Data, type Flood, type LngLat, type Transit, type Vehicles } from "./data";
+import { visiblePoints, type Accidents, type Census, type Data, type Flood, type LngLat, type Transit, type Vehicles } from "./data";
 import { cityDistribution, Grid, percentile, quantile } from "./radius";
 
 type Theft = readonly [number, number, number, number];
 type Crash = readonly [number, number, number, number];
 type Car = readonly [number, number, number, number, number];
+type Sector = Census["points"][number];
 
 export interface Indexes {
   refs: LngLat[];
@@ -17,13 +18,14 @@ export interface Indexes {
   floods: Grid<LngLat> | null;
   stops: Grid<LngLat> | null;
   cars: Grid<Car> | null;
+  sectors: Grid<Sector> | null;
 }
 
 export interface Area extends Indexes {
   radius: number;
 }
 
-export function buildIndexes(data: Data | null, crashes: Accidents | null, flood: Flood | null, transit: Transit | null, cars: Vehicles | null): Indexes {
+export function buildIndexes(data: Data | null, crashes: Accidents | null, flood: Flood | null, transit: Transit | null, cars: Vehicles | null, census: Census | null): Indexes {
   return {
     refs: data ? data.points.filter((_, i) => i % 20 === 0).map((p) => [p[0], p[1]] as LngLat) : [],
     thefts: data && new Grid<Theft>(visiblePoints(data, true)),
@@ -32,6 +34,7 @@ export function buildIndexes(data: Data | null, crashes: Accidents | null, flood
     floods: flood && new Grid<LngLat>(flood.points),
     stops: transit && transit.stops.length ? new Grid<LngLat>(transit.stops) : null,
     cars: cars && new Grid<Car>(cars.points),
+    sectors: census && new Grid<Sector>(census.points),
   };
 }
 
@@ -63,13 +66,14 @@ export function accidents(area: Area, point: LngLat) {
   const ref = cityDistribution(`acidentes:${r}`, area.refs, (q) => grid.sum(q, r));
   const median = quantile(ref, 0.5);
   const p90 = quantile(ref, 0.9);
+  const pct = percentile(ref, count);
   const level =
     count > p90
       ? ({ status: "bad", text: "Muito acima da mediana" } as const)
       : count > median
         ? ({ status: "warn", text: "Acima da mediana" } as const)
         : ({ status: "good", text: count === 0 ? "Nenhum acidente com vítima" : "Na mediana ou abaixo" } as const);
-  return { count, fatal, pedestrian, median, p90, level } as const;
+  return { count, fatal, pedestrian, median, p90, percentile: pct, level } as const;
 }
 
 export function floods(area: Area, flood: Flood, point: LngLat) {
@@ -109,4 +113,41 @@ export function vehicles(area: Area, point: LngLat) {
           ? ({ status: "ok", text: "Perto da mediana" } as const)
           : ({ status: "good", text: "Abaixo da mediana" } as const);
   return { roubo, furto, moto, total, percentile: pct, median: quantile(ref, 0.5), level } as const;
+}
+
+/** Quem mora no raio: soma dos setores censitários cujo centro cai dentro dele. */
+export function profile(area: Area, census: Census, point: LngLat) {
+  const grid = area.sectors!;
+  const r = area.radius;
+  const km2 = (Math.PI * r * r) / 1e6;
+  const sum = (i: number) => grid.sum(point, r, (p) => p[i]);
+  const people = sum(2);
+  const homes = sum(3);
+  const aged = sum(4) + sum(5) + sum(6) + sum(7) || 1;
+  const density = people / km2;
+  const ref = cityDistribution(`densidade:${r}`, area.refs, (q) => grid.sum(q, r, (p) => p[2]) / km2);
+  // distrito do setor mais próximo
+  const [lon, lat] = point;
+  let best = Infinity;
+  let district = "";
+  for (const p of census.points) {
+    const d = (p[0] - lon) ** 2 + (p[1] - lat) ** 2;
+    if (d < best) {
+      best = d;
+      district = census.districts[p[9]];
+    }
+  }
+  return {
+    people,
+    density,
+    median: quantile(ref, 0.5),
+    percentile: percentile(ref, density),
+    perHome: homes ? people / homes : 0,
+    kids: sum(4) / aged,
+    young: sum(5) / aged,
+    adult: sum(6) / aged,
+    old: sum(7) / aged,
+    favela: people ? sum(8) / people : 0,
+    district,
+  };
 }

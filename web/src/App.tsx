@@ -1,13 +1,13 @@
 import {
-  ArrowLeft, Bike as BikeIcon, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  ArrowLeft, Bike as BikeIcon, SlidersHorizontal, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
   TrainFront, Trees, University, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { accidents, buildIndexes, busStops, floods, safety, vehicles, type Area } from "./area";
+import { accidents, buildIndexes, busStops, floods, profile, safety, vehicles, type Area } from "./area";
 import {
   geocode, insideCity, LANE_LABELS, LEISURE_LABELS, nearestBike, nearestColleges, nearestHealth, nearestLeisure, nearestSchools,
   transit, type Accidents, type Boundary, type Colleges, type Data, type Flood, type Health, type Leisure,
-  type Bike, type LngLat, type Place, type Schools, type Transit, type Vehicles,
+  type Bike, type Census, type LngLat, type Place, type Schools, type Transit, type Vehicles,
 } from "./data";
 import { Map, type Group } from "./Map";
 
@@ -59,6 +59,7 @@ interface Sources {
   schools: Schools | null;
   cars: Vehicles | null;
   bike: Bike | null;
+  census: Census | null;
 }
 
 export function App() {
@@ -74,6 +75,7 @@ export function App() {
     schools: useData<Schools>("escolas"),
     cars: useData<Vehicles>("veiculos"),
     bike: useData<Bike>("bike"),
+    census: useData<Census>("censo"),
   };
   const boundary = useData<Boundary>("limite");
   const [theme, setTheme] = useTheme();
@@ -81,9 +83,9 @@ export function App() {
   const [hotspots, setHotspots] = useState(true);
   const [radius, setRadius] = useState(500);
   const indexes = useMemo(
-    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit, sources.cars),
+    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit, sources.cars, sources.census),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sources.data, sources.crashes, sources.flood, sources.transit, sources.cars],
+    [sources.data, sources.crashes, sources.flood, sources.transit, sources.cars, sources.census],
   );
   const area: Area = { ...indexes, radius };
   const [about, setAbout] = useState(false);
@@ -180,10 +182,11 @@ export function App() {
       {!place && (
         <section className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
           <div className={`${panel} pointer-events-auto w-full max-w-xl p-6 sm:p-8`}>
-            <p className="text-sm font-medium text-accent">Dá pra morar aqui?</p>
+            <p className="text-sm font-medium text-accent">Como é morar aqui?</p>
             <h1 className="mb-2 mt-1 text-3xl font-semibold sm:text-4xl">Onde você quer morar?</h1>
             <p className="mb-5 text-muted">
-              Transporte, escolas, saúde, segurança, alagamento e lazer no entorno, com dados públicos.
+              Transporte, segurança, escolas, saúde, lazer e quem mora no entorno, com dados públicos e uma nota
+              ajustada ao que importa para você.
             </p>
             {form(true)}
             <p className="mt-3 text-sm text-faint">Ou clique em um ponto do mapa. Por enquanto, só a cidade de São Paulo (área sem sombra).</p>
@@ -198,7 +201,7 @@ export function App() {
         >
           <div className="border-b border-line p-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-semibold text-accent">Dá pra morar aqui?</span>
+              <span className="text-sm font-semibold text-accent">Como é morar aqui?</span>
               <button onClick={() => choose(null)} aria-label="Fechar e voltar ao início" className="rounded-lg p-1 text-faint hover:bg-raised hover:text-ink">
                 <X size={16} />
               </button>
@@ -234,6 +237,8 @@ interface Summary {
   label: string;
   /** o número que importa */
   value: string;
+  /** nota de 0 a 100 do tema; sem nota, o tema fica fora do score */
+  score?: number;
 }
 
 interface Ctx extends Sources {
@@ -253,7 +258,14 @@ interface Topic {
   layers?: Group[];
 }
 
-const near = (metres: number, median: number): Pick<Summary, "status" | "label"> =>
+/** 50 na mediana da cidade, perto de 100 bem mais perto, perto de 0 bem mais longe */
+const closeness = (metres: number, median: number) => Math.round(100 / (1 + Math.pow(Math.max(metres, 0) / Math.max(median, 1), 1.5)));
+
+const near = (metres: number, median: number): Pick<Summary, "status" | "label" | "score"> => ({
+  score: closeness(metres, median),
+  ...nearLabel(metres, median),
+});
+const nearLabel = (metres: number, median: number): Pick<Summary, "status" | "label"> =>
   metres <= median * 0.6
     ? { status: "good", label: "Bem mais perto que a mediana" }
     : metres <= median
@@ -273,7 +285,7 @@ const TOPICS: Topic[] = [
       const r = transit(t, point);
       const rail = r.metro.metres <= r.trem.metres ? { kind: "Metrô", ...r.metro } : { kind: "Trem", ...r.trem };
       const status: Status = r.level.text === "Muito bom" ? "good" : r.level.text === "Bom" ? "ok" : "warn";
-      return { status, label: r.level.text, value: `${rail.kind} ${rail.name} a ${distance(rail.metres)}` };
+      return { status, label: r.level.text, value: `${rail.kind} ${rail.name} a ${distance(rail.metres)}`, score: closeness(rail.metres, rail.median) };
     },
     detail: ({ transit: t, point, area }) => t && <TransitDetail data={t} point={point} area={area} />,
   },
@@ -297,7 +309,7 @@ const TOPICS: Topic[] = [
     summary: ({ data, point, hotspots, area }) => {
       if (!data || !area.thefts) return null;
       const s = safety(area, point, hotspots);
-      return { status: s.level.status, label: s.level.text, value: `${fmt(s.total)} roubos e furtos em ${distance(area.radius)}` };
+      return { status: s.level.status, label: s.level.text, value: `${fmt(s.total)} roubos e furtos em ${distance(area.radius)}`, score: 100 - s.percentile };
     },
     detail: (c) => c.data && c.area.thefts && <SecurityDetail {...c} data={c.data} />,
   },
@@ -309,7 +321,7 @@ const TOPICS: Topic[] = [
     summary: ({ cars, point, area }) => {
       if (!cars || !area.cars) return null;
       const v = vehicles(area, point);
-      return { status: v.level.status, label: v.level.text, value: `${fmt(v.total)} carros e motos levados em ${distance(area.radius)}` };
+      return { status: v.level.status, label: v.level.text, value: `${fmt(v.total)} carros e motos levados em ${distance(area.radius)}`, score: 100 - v.percentile };
     },
     detail: ({ cars, point, area }) => cars && area.cars && <VehicleDetail data={cars} point={point} area={area} />,
   },
@@ -321,7 +333,7 @@ const TOPICS: Topic[] = [
     summary: ({ crashes, point, area }) => {
       if (!crashes || !area.refs.length) return null;
       const a = accidents(area, point);
-      return { status: a.level.status, label: a.level.text, value: `${fmt(a.count)} acidentes com vítima em ${distance(area.radius)}` };
+      return { status: a.level.status, label: a.level.text, value: `${fmt(a.count)} acidentes com vítima em ${distance(area.radius)}`, score: 100 - a.percentile };
     },
     detail: ({ crashes, point, area }) => crashes && area.refs.length > 0 && <AccidentDetail data={crashes} point={point} area={area} />,
   },
@@ -335,8 +347,8 @@ const TOPICS: Topic[] = [
       const { count } = floods(area, flood, point);
       const r = distance(area.radius);
       return count === 0
-        ? { status: "good", label: "Sem registro por perto", value: `Nenhuma ocorrência em ${r}` }
-        : { status: count < 3 ? "warn" : "bad", label: "Há registros por perto", value: `${count} ${count === 1 ? "ocorrência" : "ocorrências"} em ${r}` };
+        ? { status: "good", label: "Sem registro por perto", value: `Nenhuma ocorrência em ${r}`, score: 100 }
+        : { status: count < 3 ? "warn" : "bad", label: "Há registros por perto", value: `${count} ${count === 1 ? "ocorrência" : "ocorrências"} em ${r}`, score: Math.max(10, 70 - 20 * count) };
     },
     detail: ({ flood, point, area }) => flood && area.refs.length > 0 && <FloodDetail flood={flood} point={point} area={area} />,
   },
@@ -390,6 +402,18 @@ const TOPICS: Topic[] = [
     detail: ({ colleges, point }) => colleges && <CollegeDetail data={colleges} point={point} />,
   },
   {
+    id: "profile",
+    title: "Quem mora",
+    icon: Users,
+    summary: ({ census, point, area }) => {
+      if (!census || !area.sectors) return null;
+      const p = profile(area, census, point);
+      const dense = p.density > p.median * 1.25 ? "Mais denso que a mediana" : p.density < p.median * 0.8 ? "Menos denso que a mediana" : "Densidade perto da mediana";
+      return { status: "ok", label: dense, value: `${fmt(Math.round(p.density / 100) * 100)} hab/km² · ${p.district}` };
+    },
+    detail: ({ census, point, area }) => census && area.sectors && <ProfileDetail data={census} point={point} area={area} />,
+  },
+  {
     id: "price",
     title: "Preço",
     icon: Home,
@@ -397,6 +421,134 @@ const TOPICS: Topic[] = [
     detail: () => <p className="text-sm text-faint">Ainda não analisamos este tema.</p>,
   },
 ];
+
+/* ---------- nota do entorno, com pesos do usuário ---------- */
+
+type Weight = 0 | 1 | 2 | 3;
+type Weights = Record<string, Weight>;
+const WEIGHT_LABELS = ["Não importa", "Pouco", "Importa", "Muito"];
+const BALANCED: Weights = {};
+const PRESETS: { label: string; weights: Weights }[] = [
+  { label: "Equilibrado", weights: BALANCED },
+  { label: "Família", weights: { schools: 3, health: 3, leisure: 3, accidents: 3, colleges: 0, bike: 1 } },
+  { label: "Sem carro", weights: { transit: 3, bike: 3, vehicles: 0, accidents: 1 } },
+  { label: "Estudante", weights: { colleges: 3, transit: 3, bike: 2, schools: 0, vehicles: 1, health: 1 } },
+];
+const weightOf = (weights: Weights, id: string): Weight => weights[id] ?? 2;
+const sameWeights = (a: Weights, b: Weights) => TOPICS.every((t) => weightOf(a, t.id) === weightOf(b, t.id));
+
+function useWeights() {
+  const [weights, setWeights] = useState<Weights>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("weights") || "{}");
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => localStorage.setItem("weights", JSON.stringify(weights)), [weights]);
+  return [weights, setWeights] as const;
+}
+
+const grade = (score: number): { status: Status; text: string } =>
+  score >= 75
+    ? { status: "good", text: "Muito bom para você" }
+    : score >= 60
+      ? { status: "good", text: "Bom para você" }
+      : score >= 45
+        ? { status: "ok", text: "Na média da cidade" }
+        : score >= 30
+          ? { status: "warn", text: "Abaixo da média" }
+          : { status: "bad", text: "Fraco para o que você busca" };
+
+function ScoreCard({ rows }: { rows: { topic: Topic; summary: Summary | null }[] }) {
+  const [weights, setWeights] = useWeights();
+  const [editing, setEditing] = useState(false);
+  const scored = rows.filter((r) => r.summary?.score != null);
+  const total = scored.reduce((acc, r) => acc + weightOf(weights, r.topic.id), 0);
+  const score = total ? Math.round(scored.reduce((acc, r) => acc + r.summary!.score! * weightOf(weights, r.topic.id), 0) / total) : null;
+  const g = score == null ? null : grade(score);
+  const preset = PRESETS.find((p) => sameWeights(p.weights, weights));
+  const ring = 2 * Math.PI * 22;
+
+  return (
+    <div className="rounded-xl border border-line bg-raised p-3">
+      <div className="flex items-center gap-3">
+        <svg width="56" height="56" viewBox="0 0 56 56" className="shrink-0" aria-hidden>
+          <circle cx="28" cy="28" r="22" fill="none" stroke="var(--line)" strokeWidth="5" />
+          {score != null && (
+            <circle
+              cx="28" cy="28" r="22" fill="none" strokeWidth="5" strokeLinecap="round"
+              stroke={`var(--${g!.status === "ok" ? "info" : g!.status})`}
+              strokeDasharray={`${(ring * score) / 100} ${ring}`}
+              transform="rotate(-90 28 28)"
+            />
+          )}
+          <text x="28" y="33" textAnchor="middle" className="fill-[var(--ink)] text-[17px] font-semibold">{score ?? "–"}</text>
+        </svg>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-faint">Nota do entorno · {preset ? preset.label : "Personalizado"}</p>
+          {g ? <p className={`font-semibold ${TONE[g.status].text}`}>{g.text}</p> : <p className="text-faint">Carregando…</p>}
+          <p className="text-[11px] text-faint">50 é a mediana da cidade</p>
+        </div>
+        <button
+          onClick={() => setEditing(!editing)}
+          aria-expanded={editing}
+          className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs ${editing ? "border-accent text-ink" : "border-line text-muted hover:text-ink"}`}
+        >
+          <SlidersHorizontal size={13} aria-hidden /> Pesos
+        </button>
+      </div>
+
+      {editing && (
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="mb-2 text-xs text-muted">O que importa para você?</p>
+          <div className="mb-3 flex flex-wrap gap-1">
+            {PRESETS.map((p) => (
+              <button
+                key={p.label}
+                onClick={() => setWeights(p.weights)}
+                aria-pressed={preset === p}
+                className={`rounded-full border px-2.5 py-0.5 text-xs ${preset === p ? "border-accent bg-accent text-accent-ink" : "border-line text-muted hover:text-ink"}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <ul className="space-y-1.5">
+            {scored.map(({ topic, summary }) => {
+              const w = weightOf(weights, topic.id);
+              return (
+                <li key={topic.id} className="flex items-center gap-2 text-xs">
+                  <topic.icon size={13} className={w ? "text-muted" : "text-faint"} aria-hidden />
+                  <span className={`min-w-0 flex-1 truncate ${w ? "text-ink" : "text-faint line-through"}`}>{topic.title}</span>
+                  <span className="w-6 text-right tabular-nums text-faint" title="Nota do tema">{summary!.score}</span>
+                  <div role="radiogroup" aria-label={`Peso de ${topic.title}`} className="flex gap-0.5 rounded-md bg-panel p-0.5">
+                    {WEIGHT_LABELS.map((label, i) => (
+                      <button
+                        key={label}
+                        role="radio"
+                        aria-checked={w === i}
+                        title={label}
+                        onClick={() => setWeights({ ...weights, [topic.id]: i as Weight })}
+                        className={`h-5 w-5 rounded text-[10px] ${w === i ? "bg-accent font-semibold text-accent-ink" : "text-faint hover:bg-raised hover:text-ink"}`}
+                      >
+                        {i === 0 ? "–" : "●".repeat(i)}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-[11px] leading-relaxed text-faint">
+            – não conta · ● pouco · ●● importa · ●●● muito. Cada tema vale 50 na mediana da cidade. Os pesos ficam salvos
+            neste navegador.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface ReportProps {
   sources: Sources;
@@ -462,6 +614,8 @@ function Report({ sources, area, place, hotspots, onHotspots, onRadius, onFocus 
           {attention.length === 1 ? "ponto de atenção" : "pontos de atenção"}, comparando com a mediana da cidade.
         </p>
       </div>
+
+      <ScoreCard rows={rows} />
 
       <RadiusSlider value={area.radius} onChange={onRadius} />
 
@@ -649,6 +803,55 @@ function BikeDetail({ data, point, area }: { data: Bike; point: LngLat; area: Ar
       <Source>
         GeoSampa (CET): {fmt(data.km.ciclofaixa)} km de ciclofaixa, {fmt(data.km.ciclovia)} km de ciclovia e{" "}
         {fmt(data.km.ciclorrota)} km de ciclorrota na cidade. Bicicletários são os de estações e terminais.
+      </Source>
+    </>
+  );
+}
+
+function ProfileDetail({ data, point, area }: { data: Census; point: LngLat; area: Area }) {
+  const p = profile(area, data, point);
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const bands = [
+    { label: "0 a 14 anos", here: p.kids, city: data.share.kids },
+    { label: "15 a 29", here: p.young, city: data.share.young },
+    { label: "30 a 59", here: p.adult, city: data.share.adult },
+    { label: "60 ou mais", here: p.old, city: data.share.old },
+  ];
+  return (
+    <>
+      <Big>
+        Cerca de {fmt(Math.round(p.people / 100) * 100)} moradores a até {distance(area.radius)}, no distrito {p.district}:{" "}
+        {fmt(Math.round(p.density / 100) * 100)} hab/km², contra {fmt(Math.round(p.median / 100) * 100)} na mediana da cidade.
+      </Big>
+      <div className="mt-4 space-y-2">
+        {bands.map((b) => (
+          <div key={b.label} className="text-xs">
+            <div className="mb-0.5 flex justify-between">
+              <span className="text-muted">{b.label}</span>
+              <span className="tabular-nums">
+                {pct(b.here)} <span className="text-faint">· cidade {pct(b.city)}</span>
+              </span>
+            </div>
+            <div className="relative h-1.5 rounded-full bg-raised">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, b.here * 200)}%` }} />
+              <div className="absolute -top-0.5 h-2.5 w-0.5 bg-ink" style={{ left: `${Math.min(100, b.city * 200)}%` }} title="Cidade" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <ul className="mt-3 text-sm">
+        <li className="flex justify-between border-b border-line py-1.5">
+          <span className="text-muted">Moradores por domicílio</span>
+          <span className="tabular-nums">{p.perHome.toFixed(1).replace(".", ",")} <span className="text-faint">· cidade {String(data.share.perHome).replace(".", ",")}</span></span>
+        </li>
+        <li className="flex justify-between py-1.5">
+          <span className="text-muted">Em favela ou comunidade urbana</span>
+          <span className="tabular-nums">{pct(p.favela)} <span className="text-faint">· cidade {pct(data.share.favela)}</span></span>
+        </li>
+      </ul>
+      <Source>
+        IBGE, Censo {data.year}, por setor censitário (conta os setores cujo centro fica no raio). O Censo 2022 ainda não
+        publicou renda por setor. Este tema descreve o entorno e não entra na nota.
       </Source>
     </>
   );
