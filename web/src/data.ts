@@ -105,6 +105,35 @@ export function floods(flood: Flood, [lon, lat]: LngLat) {
   return { count: distances.filter((d) => d <= flood.radius).length, nearest: Math.min(...distances) };
 }
 
+export interface Accidents {
+  period: [string, string];
+  radius: number;
+  median: number;
+  p90: number;
+  missing: number;
+  points: [lon: number, lat: number, fatal: number, pedestrian: number][];
+}
+
+/** Acidentes com vítima no raio, comparados à mediana dos locais urbanos. */
+export function accidents(data: Accidents, [lon, lat]: LngLat) {
+  let count = 0;
+  let fatal = 0;
+  let pedestrian = 0;
+  for (const p of data.points) {
+    if (Math.hypot((p[0] - lon) * KX * cos(lat), (p[1] - lat) * KY) > data.radius) continue;
+    count++;
+    fatal += p[2];
+    pedestrian += p[3];
+  }
+  const level =
+    count > data.p90
+      ? { text: "Muito acima da mediana", color: "text-rose-400" }
+      : count > data.median
+        ? { text: "Acima da mediana", color: "text-amber-300" }
+        : { text: count === 0 ? "Nenhum acidente com vítima" : "Na mediana ou abaixo", color: "text-emerald-300" };
+  return { count, fatal, pedestrian, level };
+}
+
 type StationKind = "metro" | "trem" | "terminal";
 export interface Transit {
   stopRadius: number;

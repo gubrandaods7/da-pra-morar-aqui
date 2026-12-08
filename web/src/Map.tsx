@@ -1,10 +1,10 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Ambulance, Baby, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { Ambulance, Baby, CarFront, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { circle, SCHOOL_LABELS, visiblePoints, type Boundary, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
+import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Boundary, type Data, type Flood, type Health, type LngLat, type Schools, type Transit } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -19,16 +19,18 @@ const feature = (coordinates: LngLat | [number, number], properties: Record<stri
 });
 
 type Kind =
-  | "roubo" | "furto" | "alagamento"
+  | "roubo" | "furto" | "alagamento" | "acidente" | "fatal"
   | "ubs" | "hospital" | "urgencia"
   | "publica" | "infantil" | "particular"
   | "metro" | "trem" | "terminal" | "onibus";
-type Group = "crime" | "flood" | "health" | "schools" | "transit";
+type Group = "crime" | "traffic" | "flood" | "health" | "schools" | "transit";
 
 // cada item da legenda: lugares viram ícones, ocorrências continuam pontos
 const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean }> = {
   roubo: { group: "crime", label: "Roubo", color: "#f43f5e", Icon: Smartphone, place: false },
   furto: { group: "crime", label: "Furto", color: "#38bdf8", Icon: Smartphone, place: false },
+  acidente: { group: "traffic", label: "Com feridos", color: "#fcd34d", Icon: CarFront, place: false },
+  fatal: { group: "traffic", label: "Com morte", color: "#dc2626", Icon: CarFront, place: false },
   alagamento: { group: "flood", label: "Ocorrência", color: "#a78bfa", Icon: Droplets, place: false },
   ubs: { group: "health", label: "UBS", color: "#34d399", Icon: Stethoscope, place: true },
   hospital: { group: "health", label: "Hospital", color: "#10b981", Icon: Hospital, place: true },
@@ -46,6 +48,7 @@ const HEAT_FADE: maplibregl.ExpressionSpecification = ["interpolate", ["linear"]
 
 const GROUPS: Record<Group, { label: string; source: string }> = {
   crime: { label: "Celular roubado ou furtado", source: "SSP-SP" },
+  traffic: { label: "Acidentes de trânsito", source: "Infosiga" },
   flood: { label: "Alagamento", source: "Defesa Civil" },
   health: { label: "Saúde pública", source: "CNES" },
   schools: { label: "Escolas", source: "GeoSampa" },
@@ -83,6 +86,7 @@ const places = (labelZoom: number, overlap: boolean): Omit<maplibregl.SymbolLaye
 interface Props {
   data: Data | null;
   flood: Flood | null;
+  crashes: Accidents | null;
   health: Health | null;
   transit: Transit | null;
   schools: Schools | null;
@@ -92,7 +96,7 @@ interface Props {
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ data, flood, health, transit, schools, boundary, hotspots, point, onPick }: Props) {
+export function Map({ data, flood, crashes, health, transit, schools, boundary, hotspots, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -112,7 +116,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
     });
     instance.addControl(new maplibregl.NavigationControl(), "top-right");
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
-    const interactive = ["thefts", "floods", "health", "schools", "stations", "stops", "stops-icon"];
+    const interactive = ["thefts", "accidents", "floods", "health", "schools", "stations", "stops", "stops-icon"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
@@ -146,7 +150,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
         filter: ["==", ["get", "part"], "outside"],
         paint: { "line-color": "#e2e8f0", "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
-      for (const id of ["thefts", "floods", "health", "schools", "stops", "stations", "area"]) {
+      for (const id of ["thefts", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       instance.addLayer({
@@ -177,6 +181,19 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
           "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.5, 0.85],
           "circle-stroke-color": "#0b0f14",
           "circle-stroke-width": 0.5,
+        },
+      });
+      instance.addLayer({
+        id: "accidents",
+        type: "circle",
+        source: "accidents",
+        minzoom: 12,
+        paint: {
+          "circle-color": ["match", ["get", "kind"], "fatal", ITEMS.fatal.color, ITEMS.acidente.color],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, ["match", ["get", "kind"], "fatal", 2.5, 1.5], 16, ["match", ["get", "kind"], "fatal", 6, 4]],
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0, 13, 0.85],
+          "circle-stroke-color": ["match", ["get", "kind"], "fatal", "#ffffff", "#0b0f14"],
+          "circle-stroke-width": ["match", ["get", "kind"], "fatal", 1, 0.5],
         },
       });
       instance.addLayer({
@@ -259,6 +276,22 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
   }, [ready, flood]);
 
   useEffect(() => {
+    if (!ready || !crashes) return;
+    setSource(
+      "accidents",
+      // os fatais por cima dos demais
+      [...crashes.points]
+        .sort((a, b) => a[2] - b[2])
+        .map(([lon, lat, fatal, pedestrian]) =>
+          feature([lon, lat], {
+            kind: fatal ? "fatal" : "acidente",
+            tip: `Acidente ${fatal ? "com morte" : "com feridos"}${pedestrian ? " · atropelamento" : ""} (Infosiga)`,
+          }),
+        ),
+    );
+  }, [ready, crashes]);
+
+  useEffect(() => {
     if (!ready || !health) return;
     const kinds = { ubs: "UBS", hospital: "Hospital geral público", urgencia: "Pronto atendimento" };
     setSource(
@@ -318,7 +351,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
       // no modo calor a mancha fica em qualquer zoom; no modo pontos ela cede lugar aos boletins
       instance.setLayerZoomRange("heat", 0, heatOnly ? 24 : 15);
       instance.setPaintProperty("heat", "heatmap-opacity", heatOnly ? 0.8 : HEAT_FADE);
-      for (const layer of ["stations", "health", "schools"]) {
+      for (const layer of ["stations", "health", "schools", "accidents"]) {
         const kinds = KINDS.filter((kind) => !off.has(kind));
         if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
       }
@@ -370,12 +403,13 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
       add("furto", p[3]);
     });
     if (flood) result.alagamento = flood.points.length;
+    crashes?.points.forEach((p) => add(p[2] ? "fatal" : "acidente"));
     health?.places.filter((p) => p[3]).forEach((p) => add(p[2]));
     schools?.schools.forEach((p) => add(p[2]));
     transit?.stations.forEach((p) => add(p[2]));
     if (transit) result.onibus = transit.stops.length;
     return result;
-  }, [data, flood, health, schools, transit]);
+  }, [data, flood, crashes, health, schools, transit]);
 
   return (
     <>
@@ -451,7 +485,7 @@ export function Map({ data, flood, health, transit, schools, boundary, hotspots,
               );
             })}
             <p className="border-t border-white/10 pt-2 text-slate-500">
-              Boletins e pontos de ônibus aparecem ao aproximar; de perto, os pontos viram ícones. Passe o mouse num ícone para detalhes.
+              Boletins, acidentes e pontos de ônibus aparecem ao aproximar; de perto, os pontos viram ícones. Passe o mouse num ícone para detalhes.
             </p>
           </div>
         )}

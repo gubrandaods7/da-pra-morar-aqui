@@ -32,6 +32,12 @@ Para o alagamento, abra no navegador o [serviço do GeoSampa](http://wfs.geosamp
 python scripts/gerar_alagamento.py data/raw/alagamento/alagamento.json
 ```
 
+Para os acidentes, baixe a base do [Infosiga](https://infosiga.detran.sp.gov.br/) (Dados abertos, `dados_infosiga.zip`, cerca de 140 MB) em `data/raw/acidentes/` e rode:
+
+```powershell
+python scripts/gerar_acidentes.py data/raw/acidentes/dados_infosiga.zip
+```
+
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 
 ## Plano
@@ -53,6 +59,7 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
 | GeoSampa, escolas | Validada: 6.906 escolas públicas e particulares |
 | IBGE, limite do município | Validada |
+| Infosiga (Detran-SP), acidentes de trânsito | Validada: 26.219 acidentes com vítima na capital em 12 meses, 87% com local |
 | INEP, IBGE | Pendente |
 
 ### SSP-SP

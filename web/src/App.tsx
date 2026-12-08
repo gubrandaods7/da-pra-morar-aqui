@@ -1,6 +1,6 @@
-import { ArrowLeft, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CarFront, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { floods, geocode, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
+import { accidents, floods, geocode, type Accidents, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -18,6 +18,7 @@ export function App() {
   const [data, setData] = useState<Data | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [flood, setFlood] = useState<Flood | null>(null);
+  const [crashes, setCrashes] = useState<Accidents | null>(null);
   const [transitData, setTransit] = useState<Transit | null>(null);
   const [schools, setSchools] = useState<Schools | null>(null);
   const [boundary, setBoundary] = useState<Boundary | null>(null);
@@ -46,6 +47,13 @@ export function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then(setFlood)
       .catch(() => setFlood(null));
+  }, []);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/acidentes.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setCrashes)
+      .catch(() => setCrashes(null));
   }, []);
 
   useEffect(() => {
@@ -120,6 +128,7 @@ export function App() {
       <Map
         data={data}
         flood={flood}
+        crashes={crashes}
         health={health}
         transit={transitData}
         schools={schools}
@@ -156,7 +165,7 @@ export function App() {
           </button>
           {form}
           {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} schools={schools} transit={transitData} flood={flood} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+          <Report data={data} schools={schools} transit={transitData} flood={flood} crashes={crashes} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
         </aside>
       )}
 
@@ -182,6 +191,7 @@ interface ReportProps {
   data: Data | null;
   health: Health | null;
   flood: Flood | null;
+  crashes: Accidents | null;
   transit: Transit | null;
   schools: Schools | null;
   place: Place;
@@ -189,7 +199,7 @@ interface ReportProps {
   onHotspots: (value: boolean) => void;
 }
 
-function Report({ data, schools, transit: transitData, flood, health, place, hotspots, onHotspots }: ReportProps) {
+function Report({ data, schools, transit: transitData, flood, crashes, health, place, hotspots, onHotspots }: ReportProps) {
   const [copied, setCopied] = useState("");
   if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
   const s = safety(data, place.point, hotspots);
@@ -229,6 +239,9 @@ function Report({ data, schools, transit: transitData, flood, health, place, hot
 
       <Card icon={Droplets} title="Alagamento">
         {flood ? <FloodSummary flood={flood} point={place.point} /> : soon}
+      </Card>
+      <Card icon={CarFront} title="Acidentes de trânsito">
+        {crashes ? <AccidentSummary data={crashes} point={place.point} /> : soon}
       </Card>
       <Card icon={TrainFront} title="Transporte">
         {transitData ? <TransitSummary data={transitData} point={place.point} /> : soon}
@@ -343,6 +356,23 @@ function FloodSummary({ flood, point }: { flood: Flood; point: LngLat }) {
   );
 }
 
+function AccidentSummary({ data, point }: { data: Accidents; point: LngLat }) {
+  const a = accidents(data, point);
+  return (
+    <>
+      <p className={`text-xl font-semibold ${a.level.color}`}>{a.level.text}</p>
+      <p className="text-sm">
+        {fmt(a.count)} {a.count === 1 ? "acidente" : "acidentes"} com vítima a até {data.radius} m em 12 meses
+        {a.count > 0 && `: ${fmt(a.pedestrian)} ${a.pedestrian === 1 ? "atropelamento" : "atropelamentos"} e ${fmt(a.fatal)} com morte`}.
+      </p>
+      <p className="mt-2 text-xs text-slate-500">
+        Infosiga (Detran-SP), {data.period[0]} a {data.period[1]}. Mediana da cidade: {data.median}. Avenidas movimentadas
+        concentram registros; {data.missing}% dos acidentes não têm local e ficam de fora.
+      </p>
+    </>
+  );
+}
+
 const distance = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`);
 
 function HealthList({ health, point }: { health: Health; point: LngLat }) {
@@ -379,6 +409,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Escolas: equipamentos de educação públicos e particulares do GeoSampa.</li>
         <li>Transporte: estações de metrô e trem, terminais e pontos de ônibus do GeoSampa.</li>
         <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>
+        <li>Acidentes: sinistros de trânsito com vítima do Infosiga (Detran-SP), últimos 12 meses.</li>
         <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>
       </ol>
       <p className="text-slate-400">
