@@ -48,7 +48,8 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | SSP-SP, celulares subtraídos 2026 | Validada |
 | GeoSampa, ocorrências de alagamento | Validada: 315 registros de 2026 |
 | ITBI (Prefeitura) | Não acessada: o site respondeu 403 ao download automático |
-| GTFS SPTrans | Pendente: exige cadastro |
+| GeoSampa, estações e terminais | Validada: 240 registros em operação |
+| GeoSampa, pontos de ônibus | Pendente: arquivo de 9 MB |
 | CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
 | INEP, IBGE | Pendente |
 

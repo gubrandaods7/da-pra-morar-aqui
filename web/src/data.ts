@@ -104,3 +104,35 @@ export function floods(flood: Flood, [lon, lat]: LngLat) {
   const distances = flood.points.map((p) => Math.hypot((p[0] - lon) * KX * cos(lat), (p[1] - lat) * KY));
   return { count: distances.filter((d) => d <= flood.radius).length, nearest: Math.min(...distances) };
 }
+
+type StationKind = "metro" | "trem" | "terminal";
+export interface Transit {
+  stopRadius: number;
+  median: Record<StationKind, number> & { stops?: number };
+  stations: [lon: number, lat: number, kind: StationKind, name: string, lines: string][];
+  stops: LngLat[];
+}
+
+const metres = ([lon, lat]: LngLat, p: LngLat | [number, number, ...unknown[]]) =>
+  Math.hypot((p[0] - lon) * KX * cos(lat), (p[1] - lat) * KY);
+
+export function transit(t: Transit, point: LngLat) {
+  const nearest = (kind: StationKind) => {
+    let best = { name: "", lines: "", metres: Infinity, median: t.median[kind] };
+    for (const s of t.stations) {
+      if (s[2] !== kind) continue;
+      const m = metres(point, s);
+      if (m < best.metres) best = { name: s[3], lines: s[4], metres: m, median: t.median[kind] };
+    }
+    return best;
+  };
+  const rail = Math.min(nearest("metro").metres, nearest("trem").metres);
+  const stops = t.stops.length ? t.stops.filter((s) => metres(point, s) <= t.stopRadius).length : null;
+  const level =
+    rail <= 800
+      ? { text: "Muito bom", color: "text-emerald-300" }
+      : rail <= 1500 || (stops ?? 0) >= 10
+        ? { text: "Bom", color: "text-sky-300" }
+        : { text: "Depende de ônibus", color: "text-amber-300" };
+  return { metro: nearest("metro"), trem: nearest("trem"), terminal: nearest("terminal"), stops, level };
+}

@@ -4,3 +4,5 @@ html, body, #root { height: 100%; }
 body { background: #0b0f14; color: #e8edf2; }
 /* o CSS do MapLibre define position: relative; aqui o mapa ocupa a tela */
 .map.maplibregl-map { position: absolute; inset: 0; }
+.tip .maplibregl-popup-content { background: #0f172a; color: #e2e8f0; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
+.tip .maplibregl-popup-tip { display: none; }
