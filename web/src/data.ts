@@ -209,3 +209,85 @@ export function insideCity(boundary: Boundary, [x, y]: LngLat) {
   }
   return inside;
 }
+
+export type LeisureKind = "shopping" | "biblioteca" | "centro_cultural" | "museu" | "palco" | "esporte" | "clube" | "feira";
+type Ring = [number, number][];
+export interface Leisure {
+  countRadius: number;
+  median: {
+    parque: number;
+    shopping: { nearest: number; count: number };
+    cultura: { nearest: number; count: number };
+    esporte: { nearest: number; count: number };
+    feira: { nearest: number; count: number };
+  };
+  parks: [name: string, category: string, rings: Ring[]][];
+  /** extra: número de lojas no shopping, dia da feira */
+  places: [lon: number, lat: number, kind: LeisureKind, name: string, extra: number | string][];
+}
+
+export const LEISURE_LABELS: Record<LeisureKind, string> = {
+  shopping: "Shopping",
+  biblioteca: "Biblioteca",
+  centro_cultural: "Centro cultural",
+  museu: "Museu",
+  palco: "Teatro ou cinema",
+  esporte: "Esporte público",
+  clube: "Clube particular",
+  feira: "Feira livre",
+};
+
+/** Distância em metros até a borda mais próxima de um anel (0 se o ponto está dentro). */
+function ringDistance(ring: Ring, [lon, lat]: LngLat) {
+  const kx = KX * cos(lat);
+  let inside = false;
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    // distância ao segmento, em metros
+    const ax = (xj - lon) * kx, ay = (yj - lat) * KY;
+    const bx = (xi - lon) * kx, by = (yi - lat) * KY;
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return inside ? 0 : best;
+}
+
+const WEEK = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+
+/** Parque mais próximo e, para cada grupo, o lugar mais próximo e quantos há no raio. */
+export function nearestLeisure(data: Leisure, point: LngLat) {
+  const [lon, lat] = point;
+  let park = { name: "", metres: Infinity };
+  for (const [name, , rings] of data.parks) {
+    for (const ring of rings) {
+      const d = ringDistance(ring, point);
+      if (d < park.metres) park = { name, metres: d };
+    }
+  }
+  const group = (kinds: LeisureKind[]) => {
+    let best = { name: "", kind: kinds[0], extra: "" as number | string, metres: Infinity };
+    let count = 0;
+    const days = new Set<string>();
+    for (const [x, y, kind, name, extra] of data.places) {
+      if (!kinds.includes(kind)) continue;
+      const d = Math.hypot((x - lon) * KX * cos(lat), (y - lat) * KY);
+      if (d <= data.countRadius) {
+        count++;
+        if (kind === "feira") days.add(String(extra));
+      }
+      if (d < best.metres) best = { name, kind, extra, metres: d };
+    }
+    return { ...best, count, days: WEEK.filter((day) => days.has(day)) };
+  };
+  return {
+    park,
+    shopping: group(["shopping"]),
+    cultura: group(["biblioteca", "centro_cultural", "museu", "palco"]),
+    esporte: group(["esporte"]),
+    feira: group(["feira"]),
+  };
+}

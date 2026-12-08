@@ -1,6 +1,6 @@
-import { ArrowLeft, CarFront, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CarFront, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Search, Shield, TrainFront, Trees, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { accidents, floods, geocode, type Accidents, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
+import { accidents, floods, geocode, LEISURE_LABELS, nearestLeisure, type Accidents, type Leisure, insideCity, type Boundary, nearestHealth, nearestSchools, safety, transit, type Schools, type Data, type Flood, type Health, type Transit, type LngLat, type Place } from "./data";
 import { Map } from "./Map";
 
 const panel = "rounded-2xl border border-white/10 bg-slate-950/90 shadow-2xl backdrop-blur";
@@ -19,6 +19,7 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [flood, setFlood] = useState<Flood | null>(null);
   const [crashes, setCrashes] = useState<Accidents | null>(null);
+  const [leisure, setLeisure] = useState<Leisure | null>(null);
   const [transitData, setTransit] = useState<Transit | null>(null);
   const [schools, setSchools] = useState<Schools | null>(null);
   const [boundary, setBoundary] = useState<Boundary | null>(null);
@@ -47,6 +48,13 @@ export function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then(setFlood)
       .catch(() => setFlood(null));
+  }, []);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/lazer.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setLeisure)
+      .catch(() => setLeisure(null));
   }, []);
 
   useEffect(() => {
@@ -129,6 +137,7 @@ export function App() {
         data={data}
         flood={flood}
         crashes={crashes}
+        leisure={leisure}
         health={health}
         transit={transitData}
         schools={schools}
@@ -165,7 +174,7 @@ export function App() {
           </button>
           {form}
           {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-          <Report data={data} schools={schools} transit={transitData} flood={flood} crashes={crashes} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
+          <Report data={data} schools={schools} transit={transitData} flood={flood} crashes={crashes} leisure={leisure} health={health} place={place} hotspots={hotspots} onHotspots={setHotspots} />
         </aside>
       )}
 
@@ -192,6 +201,7 @@ interface ReportProps {
   health: Health | null;
   flood: Flood | null;
   crashes: Accidents | null;
+  leisure: Leisure | null;
   transit: Transit | null;
   schools: Schools | null;
   place: Place;
@@ -199,7 +209,7 @@ interface ReportProps {
   onHotspots: (value: boolean) => void;
 }
 
-function Report({ data, schools, transit: transitData, flood, crashes, health, place, hotspots, onHotspots }: ReportProps) {
+function Report({ data, schools, transit: transitData, flood, crashes, leisure, health, place, hotspots, onHotspots }: ReportProps) {
   const [copied, setCopied] = useState("");
   if (!data) return <p className="mt-4 text-slate-400">Carregando dados…</p>;
   const s = safety(data, place.point, hotspots);
@@ -248,6 +258,9 @@ function Report({ data, schools, transit: transitData, flood, crashes, health, p
       </Card>
       <Card icon={GraduationCap} title="Escolas">
         {schools ? <SchoolList data={schools} point={place.point} /> : soon}
+      </Card>
+      <Card icon={Trees} title="Lazer e compras">
+        {leisure ? <LeisureList data={leisure} point={place.point} /> : soon}
       </Card>
       <Card icon={HeartPulse} title="Saúde pública">
         {health ? <HealthList health={health} point={place.point} /> : soon}
@@ -356,6 +369,71 @@ function FloodSummary({ flood, point }: { flood: Flood; point: LngLat }) {
   );
 }
 
+function LeisureList({ data, point }: { data: Leisure; point: LngLat }) {
+  const l = nearestLeisure(data, point);
+  const km = `${data.countRadius / 1000} km`.replace(".", ",");
+  const m = data.median;
+  const rows = [
+    {
+      label: "Parque municipal",
+      name: l.park.name,
+      metres: l.park.metres,
+      median: m.parque,
+      note: `Mediana da cidade: ${distance(m.parque)}`,
+    },
+    {
+      label: "Feira livre",
+      name: `${l.feira.name} · ${l.feira.extra}`,
+      metres: l.feira.metres,
+      median: m.feira.nearest,
+      note: `${l.feira.count} a até ${km}${l.feira.days.length ? ` (${l.feira.days.join(", ")})` : ""}. Mediana da cidade: ${m.feira.count}.`,
+    },
+    {
+      label: "Shopping",
+      name: `${l.shopping.name}${l.shopping.extra ? ` · ${l.shopping.extra} lojas` : ""}`,
+      metres: l.shopping.metres,
+      median: m.shopping.nearest,
+      note: `Mais próximo, na mediana: ${distance(m.shopping.nearest)}`,
+    },
+    {
+      label: "Cultura",
+      name: `${l.cultura.name} · ${LEISURE_LABELS[l.cultura.kind].toLowerCase()}`,
+      metres: l.cultura.metres,
+      median: m.cultura.nearest,
+      note: `${l.cultura.count} bibliotecas, museus, centros culturais, teatros e cinemas a até ${km} (mediana: ${m.cultura.count}).`,
+    },
+    {
+      label: "Esporte público",
+      name: l.esporte.name,
+      metres: l.esporte.metres,
+      median: m.esporte.nearest,
+      note: `${l.esporte.count} centros esportivos e clubes da comunidade a até ${km} (mediana: ${m.esporte.count}).`,
+    },
+  ];
+  return (
+    <>
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.label} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <b>{r.label}</b>
+              <span className={r.metres <= r.median ? "text-emerald-300" : "text-amber-300"}>
+                {r.metres === 0 ? "aqui" : distance(r.metres)}
+              </span>
+            </div>
+            <div className="text-slate-400">{r.name}</div>
+            <div className="text-xs text-slate-500">{r.note}</div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        GeoSampa. Distância em linha reta; no parque, até a borda. Parques estaduais (Villa-Lobos, Juventude, Água Branca)
+        ainda não entram.
+      </p>
+    </>
+  );
+}
+
 function AccidentSummary({ data, point }: { data: Accidents; point: LngLat }) {
   const a = accidents(data, point);
   return (
@@ -409,6 +487,7 @@ function About({ data, onClose }: { data: Data | null; onClose: () => void }) {
         <li>Escolas: equipamentos de educação públicos e particulares do GeoSampa.</li>
         <li>Transporte: estações de metrô e trem, terminais e pontos de ônibus do GeoSampa.</li>
         <li>Alagamento vem das ocorrências publicadas no GeoSampa.</li>
+        <li>Lazer e compras: parques municipais, shoppings, cultura, esporte e feiras livres do GeoSampa.</li>
         <li>Acidentes: sinistros de trânsito com vítima do Infosiga (Detran-SP), últimos 12 meses.</li>
         <li>Saúde vem do CNES (Ministério da Saúde): unidades ativas que atendem pelo SUS; hospitais, só os da administração pública.</li>
       </ol>

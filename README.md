@@ -32,6 +32,12 @@ Para o alagamento, abra no navegador o [serviço do GeoSampa](http://wfs.geosamp
 python scripts/gerar_alagamento.py data/raw/alagamento/alagamento.json
 ```
 
+Para lazer e compras, as camadas do GeoSampa (`equipamento_shopping_center`, `pde_parque_municipal`, `equipamento_cultura_*`, `equipamento_esporte_*` e `equipamento_feira_livre`) são lidas no navegador e salvas em versão compacta em `data/raw/lazer/` (o formato de cada arquivo está no topo do script). Depois rode:
+
+```powershell
+python scripts/gerar_lazer.py data/raw/lazer
+```
+
 Para os acidentes, baixe a base do [Infosiga](https://infosiga.detran.sp.gov.br/) (Dados abertos, `dados_infosiga.zip`, cerca de 140 MB) em `data/raw/acidentes/` e rode:
 
 ```powershell
@@ -59,6 +65,7 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | CNES (saúde) | Validada: cerca de 2% sem coordenada válida |
 | GeoSampa, escolas | Validada: 6.906 escolas públicas e particulares |
 | IBGE, limite do município | Validada |
+| GeoSampa, lazer e compras | Validada: 116 parques municipais, 56 shoppings, 464 equipamentos de cultura, 555 de esporte e 975 feiras. Parques estaduais não estão na camada |
 | Infosiga (Detran-SP), acidentes de trânsito | Validada: 26.219 acidentes com vítima na capital em 12 meses, 87% com local |
 | INEP, IBGE | Pendente |
 
