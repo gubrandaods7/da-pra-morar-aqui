@@ -24,6 +24,7 @@ const COLORS = {
   metro: "#e879f9",
   trem: "#fb923c",
   terminal: "#facc15",
+  onibus: "#cbd5e1",
 };
 
 // grupos que a legenda liga e desliga, e as camadas de cada um
@@ -31,7 +32,7 @@ const GROUPS = {
   crime: { label: "Roubo e furto de celular", layers: ["heat", "thefts"] },
   flood: { label: "Alagamento", layers: ["floods"] },
   health: { label: "Saúde pública", layers: ["health", "health-label"] },
-  transit: { label: "Metrô, trem e terminais", layers: ["stations", "stations-label"] },
+  transit: { label: "Transporte", layers: ["stops", "stations", "stations-label"] },
 } as const;
 type Group = keyof typeof GROUPS;
 
@@ -77,7 +78,7 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
     });
     instance.addControl(new maplibregl.NavigationControl(), "top-right");
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "tip" });
-    const interactive = ["thefts", "floods", "health", "stations"];
+    const interactive = ["thefts", "floods", "health", "stations", "stops"];
 
     instance.on("click", (e: maplibregl.MapMouseEvent) => {
       // clicar num ponto mostra o que ele é; clicar no vazio escolhe o local
@@ -92,7 +93,7 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
     });
 
     instance.on("load", () => {
-      for (const id of ["thefts", "floods", "health", "stations", "area"]) {
+      for (const id of ["thefts", "floods", "health", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       instance.addLayer({
@@ -134,6 +135,17 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 15, 7],
           "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 1.5,
+        },
+      });
+      instance.addLayer({
+        id: "stops",
+        type: "circle",
+        source: "stops",
+        minzoom: 14,
+        paint: {
+          "circle-color": COLORS.onibus,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 1.5, 17, 4],
+          "circle-opacity": 0.8,
         },
       });
       instance.addLayer({
@@ -220,6 +232,7 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
         }),
       ),
     );
+    setSource("stops", transit.stops.map((p) => feature(p, { tip: "Ponto de ônibus" })));
   }, [ready, transit]);
 
   useEffect(() => {
@@ -266,6 +279,7 @@ export function Map({ data, flood, health, transit, hotspots, point, onPick }: P
           <span className="flex items-center gap-2">{dot(COLORS.metro)} Metrô</span>
           <span className="flex items-center gap-2">{dot(COLORS.trem)} Trem</span>
           <span className="flex items-center gap-2">{dot(COLORS.terminal)} Terminal</span>
+          <span className="flex items-center gap-2">{dot(COLORS.onibus)} Ponto de ônibus</span>
         </div>
         <p className="mt-2 text-slate-500">Aproxime para ver cada boletim. Passe o mouse num ponto para detalhes.</p>
       </div>
