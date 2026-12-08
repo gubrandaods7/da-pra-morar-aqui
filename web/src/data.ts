@@ -390,3 +390,13 @@ export interface Census {
   /** [lon, lat, pessoas, domicílios, 0-14, 15-29, 30-59, 60+, pessoas em favela, distrito] */
   points: [number, number, number, number, number, number, number, number, number, number][];
 }
+
+/* ---------- árvores de calçada (GeoSampa) ---------- */
+
+export interface StreetTrees {
+  total: number;
+  /** lado da célula da grade, em metros */
+  cell: number;
+  /** [lon, lat, árvores] no centro de cada célula */
+  points: [number, number, number][];
+}

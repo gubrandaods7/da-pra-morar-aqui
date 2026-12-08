@@ -1,13 +1,13 @@
 import {
-  ArrowLeft, Bike as BikeIcon, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
+  ArrowLeft, Bike as BikeIcon, TreeDeciduous, Users, Car, CarFront, ChevronRight, Droplets, GraduationCap, HeartPulse, Home, Info, Link2, Moon, Search, Shield, Sun,
   TrainFront, Trees, University, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { accidents, buildIndexes, busStops, floods, profile, safety, vehicles, type Area } from "./area";
+import { accidents, buildIndexes, busStops, floods, greenery, profile, safety, vehicles, type Area } from "./area";
 import {
   geocode, insideCity, LANE_LABELS, LEISURE_LABELS, nearestBike, nearestColleges, nearestHealth, nearestLeisure, nearestSchools,
   transit, type Accidents, type Boundary, type Colleges, type Data, type Flood, type Health, type Leisure,
-  type Bike, type Census, type LngLat, type Place, type Schools, type Transit, type Vehicles,
+  type Bike, type Census, type LngLat, type StreetTrees, type Place, type Schools, type Transit, type Vehicles,
 } from "./data";
 import { Map, type Group } from "./Map";
 
@@ -60,6 +60,7 @@ interface Sources {
   cars: Vehicles | null;
   bike: Bike | null;
   census: Census | null;
+  trees: StreetTrees | null;
 }
 
 export function App() {
@@ -76,6 +77,7 @@ export function App() {
     cars: useData<Vehicles>("veiculos"),
     bike: useData<Bike>("bike"),
     census: useData<Census>("censo"),
+    trees: useData<StreetTrees>("arvores"),
   };
   const boundary = useData<Boundary>("limite");
   const [theme, setTheme] = useTheme();
@@ -83,9 +85,9 @@ export function App() {
   const [hotspots, setHotspots] = useState(true);
   const [radius, setRadius] = useState(500);
   const indexes = useMemo(
-    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit, sources.cars, sources.census),
+    () => buildIndexes(sources.data, sources.crashes, sources.flood, sources.transit, sources.cars, sources.census, sources.trees),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sources.data, sources.crashes, sources.flood, sources.transit, sources.cars, sources.census],
+    [sources.data, sources.crashes, sources.flood, sources.transit, sources.cars, sources.census, sources.trees],
   );
   const area: Area = { ...indexes, radius };
   const [about, setAbout] = useState(false);
@@ -158,6 +160,7 @@ export function App() {
         schools={sources.schools}
         cars={sources.cars}
         bike={sources.bike}
+        trees={sources.trees}
         focus={focused ? { label: focused.title, groups: focused.layers! } : null}
         boundary={boundary}
         hotspots={hotspots}
@@ -393,6 +396,18 @@ const TOPICS: Topic[] = [
     detail: ({ colleges, point }) => colleges && <CollegeDetail data={colleges} point={point} />,
   },
   {
+    id: "trees",
+    layers: ["green"],
+    title: "Árvores",
+    icon: TreeDeciduous,
+    summary: ({ trees, point, area }) => {
+      if (!trees || !area.trees) return null;
+      const g = greenery(area, point);
+      return { status: g.level.status, label: g.level.text, value: `${fmt(g.count)} árvores de calçada em ${distance(area.radius)}` };
+    },
+    detail: ({ trees, point, area }) => trees && area.trees && <TreeDetail data={trees} point={point} area={area} />,
+  },
+  {
     id: "profile",
     layers: ["people"],
     title: "Quem mora",
@@ -541,7 +556,7 @@ function RadiusSlider({ value, onChange }: { value: number; onChange: (v: number
         onBlur={commit}
         className="w-full accent-[var(--accent)]"
       />
-      <p className="text-[11px] text-faint">Vale para celular, veículos, trânsito, alagamento, ônibus e ciclovias. A cidade é medida no mesmo raio.</p>
+      <p className="text-[11px] text-faint">Vale para as contagens: ocorrências, ônibus, ciclovias, árvores e moradores. A cidade é medida no mesmo raio.</p>
     </div>
   );
 }
@@ -655,6 +670,26 @@ function BikeDetail({ data, point, area }: { data: Bike; point: LngLat; area: Ar
       <Source>
         Rede cicloviária da Prefeitura (GeoSampa): {fmt(data.km.ciclofaixa)} km de ciclofaixa, {fmt(data.km.ciclovia)} km de ciclovia e{" "}
         {fmt(data.km.ciclorrota)} km de ciclorrota na cidade. Bicicletários são os de estações e terminais.
+      </Source>
+    </>
+  );
+}
+
+function TreeDetail({ data, point, area }: { data: StreetTrees; point: LngLat; area: Area }) {
+  const g = greenery(area, point);
+  return (
+    <>
+      <Big>
+        {fmt(g.count)} árvores nas calçadas a até {distance(area.radius)}, cerca de {fmt(Math.round(g.perKm / 100) * 100)} por
+        km². Na mediana da cidade, no mesmo raio: {fmt(g.median)}.
+      </Big>
+      <div className="my-4 h-2 rounded-full bg-gradient-to-r from-amber-200 via-lime-300 to-emerald-600">
+        <div className="relative -top-1 h-4 w-1 rounded bg-ink" style={{ marginLeft: `${g.percentile}%` }} />
+      </div>
+      <p className="text-sm text-muted">Mais árvores que cerca de {g.percentile}% dos locais comparados.</p>
+      <Source>
+        Arborização viária da Prefeitura (GeoSampa): {fmt(data.total)} árvores de calçada e canteiro. Não conta árvores de
+        parques, praças e quintais; para isso, veja o cartão de lazer.
       </Source>
     </>
   );
@@ -890,6 +925,7 @@ function About({ onClose }: { onClose: () => void }) {
     ["Bicicleta, escolas, parques e lazer", "cadastros da Prefeitura de São Paulo"],
     ["Saúde", "unidades do SUS (Ministério da Saúde)"],
     ["Faculdades", "Ministério da Educação (INEP)"],
+    ["Árvores", "arborização das calçadas, Prefeitura de São Paulo"],
     ["Quem mora", "Censo 2022 do IBGE"],
   ];
   return (

@@ -1,10 +1,10 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Ambulance, Baby, Bike, Car, CircleParking, Users, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
+import { Ambulance, Baby, Bike, Car, CircleParking, TreeDeciduous, Users, LocateFixed, BookOpen, Carrot, CarFront, Clapperboard, Dumbbell, Landmark, Palette, ShoppingBag, Trees, Trophy, University, Bus, BusFront, ChevronDown, Droplets, GraduationCap, Hospital, Layers, School, Smartphone, Stethoscope, TrainFront, TrainFrontTunnel, type LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Bike as BikeData, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit, type Vehicles, LANE_LABELS } from "./data";
+import { circle, SCHOOL_LABELS, visiblePoints, type Accidents, type Bike as BikeData, type Boundary, type Colleges, type Leisure, type Data, type Flood, type Health, type LngLat, type Schools, type Transit, type StreetTrees, type Vehicles, LANE_LABELS } from "./data";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -21,7 +21,7 @@ const feature = (coordinates: LngLat | [number, number], properties: Record<stri
 type Kind =
   | "roubo" | "furto" | "veic_roubo" | "veic_furto" | "alagamento" | "acidente" | "fatal"
   | "ciclovia" | "ciclofaixa" | "ciclorrota" | "bicicletario"
-  | "densidade"
+  | "densidade" | "arvore"
   | "ubs" | "hospital" | "urgencia"
   | "publica" | "infantil" | "particular"
   | "metro" | "trem" | "terminal" | "onibus"
@@ -29,7 +29,7 @@ type Kind =
   | "biblioteca" | "centro_cultural" | "museu" | "palco"
   | "shopping" | "feira"
   | "fac_publica" | "fac_particular";
-export type Group = "crime" | "vehicles" | "bike" | "people" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
+export type Group = "crime" | "vehicles" | "bike" | "green" | "people" | "traffic" | "flood" | "health" | "schools" | "transit" | "colleges" | "leisure" | "culture" | "shops";
 
 // cada item da legenda: lugares viram ícones, ocorrências continuam pontos
 const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: LucideIcon; place: boolean; area?: boolean; line?: "solid" | "dashed" }> = {
@@ -54,6 +54,7 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   ciclofaixa: { group: "bike", label: "Ciclofaixa", color: "#14b8a6", Icon: Bike, place: false, line: "solid" },
   ciclorrota: { group: "bike", label: "Ciclorrota", color: "#14b8a6", Icon: Bike, place: false, line: "dashed" },
   bicicletario: { group: "bike", label: "Bicicletário", color: "#5eead4", Icon: CircleParking, place: true },
+  arvore: { group: "green", label: "Árvores de calçada", color: "#16a34a", Icon: TreeDeciduous, place: false },
   densidade: { group: "people", label: "Moradores por km²", color: "#a855f7", Icon: Users, place: false, area: true },
   fac_publica: { group: "colleges", label: "Pública", color: "#7dd3fc", Icon: University, place: true },
   fac_particular: { group: "colleges", label: "Particular", color: "#f0abfc", Icon: University, place: true },
@@ -68,7 +69,7 @@ const ITEMS: Record<Kind, { group: Group; label: string; color: string; Icon: Lu
   feira: { group: "shops", label: "Feira livre", color: "#bef264", Icon: Carrot, place: true },
 };
 const KINDS = Object.keys(ITEMS) as Kind[];
-const START_OFF: Kind[] = ["densidade", "veic_roubo", "veic_furto", "ciclovia", "ciclofaixa", "ciclorrota", "bicicletario", "esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
+const START_OFF: Kind[] = ["arvore", "densidade", "veic_roubo", "veic_furto", "ciclovia", "ciclofaixa", "ciclorrota", "bicicletario", "esporte", "clube", "biblioteca", "centro_cultural", "museu", "palco", "feira"];
 // faixas de moradores por km² em cada setor censitário, do claro ao escuro
 const DENSITY = [
   { upTo: 5_000, color: "#f3e8ff", label: "até 5 mil" },
@@ -104,6 +105,7 @@ const GROUPS: Record<Group, { label: string; source: string; Icon?: LucideIcon }
   crime: { label: "Celular roubado ou furtado", source: "SSP-SP", Icon: Smartphone },
   vehicles: { label: "Carro e moto levados", source: "SSP-SP", Icon: Car },
   bike: { label: "Bicicleta", source: "Prefeitura", Icon: Bike },
+  green: { label: "Árvores nas calçadas", source: "Prefeitura", Icon: TreeDeciduous },
   people: { label: "Quem mora (densidade)", source: "IBGE", Icon: Users },
   traffic: { label: "Acidentes de trânsito", source: "Detran-SP", Icon: CarFront },
   flood: { label: "Alagamento", source: "Defesa Civil", Icon: Droplets },
@@ -187,6 +189,7 @@ interface Props {
   schools: Schools | null;
   cars: Vehicles | null;
   bike: BikeData | null;
+  trees: StreetTrees | null;
   /** card aberto no painel: só as camadas dele ficam visíveis */
   focus: { label: string; groups: Group[] } | null;
   boundary: Boundary | null;
@@ -196,7 +199,7 @@ interface Props {
   onPick: (point: LngLat) => void;
 }
 
-export function Map({ theme, data, flood, crashes, leisure, colleges, health, transit, schools, cars, bike, focus, boundary, hotspots, radius, point, onPick }: Props) {
+export function Map({ theme, data, flood, crashes, leisure, colleges, health, transit, schools, cars, bike, trees, focus, boundary, hotspots, radius, point, onPick }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -305,7 +308,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         filter: ["==", ["get", "part"], "outside"],
         paint: { "line-color": LOOK[theme].edge, "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
-      for (const id of ["sectors", "parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
+      for (const id of ["sectors", "trees", "parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       // densidade por baixo de tudo, depois os parques
@@ -321,6 +324,22 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
         source: "sectors",
         minzoom: 14,
         paint: { "line-color": LOOK[theme].halo, "line-width": 0.5, "line-opacity": 0.6 },
+      });
+      instance.addLayer({
+        id: "trees-heat",
+        type: "heatmap",
+        source: "trees",
+        paint: {
+          "heatmap-weight": ["interpolate", ["linear"], ["get", "n"], 0, 0, 25, 1],
+          "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 13, 1, 15, 1.6],
+          // células de ~100 m: o raio acompanha o zoom para virar uma mancha contínua, não uma grade de bolinhas
+          "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 2, 13, 12, 15, 48, 18, 380],
+          "heatmap-color": [
+            "interpolate", ["linear"], ["heatmap-density"],
+            0, "rgba(0,0,0,0)", 0.15, "rgba(187,247,208,0.5)", 0.4, "#86efac", 0.7, "#22c55e", 1, "#14532d",
+          ],
+          "heatmap-opacity": 0.75,
+        },
       });
       instance.addLayer({
         id: "parks-fill",
@@ -556,6 +575,11 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
   }, [ready, sectors]);
 
   useEffect(() => {
+    if (!ready || !trees) return;
+    setSource("trees", trees.points.map(([lon, lat, n]) => feature([lon, lat], { n })));
+  }, [ready, trees]);
+
+  useEffect(() => {
     if (!ready || !flood) return;
     setSource("floods", flood.points.map((p) => feature(p, { tip: "Ocorrência de alagamento (Defesa Civil)" })));
   }, [ready, flood]);
@@ -678,6 +702,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
       instance.setPaintProperty("heat", "heatmap-opacity", heatOnly ? 0.8 : HEAT_FADE);
       for (const layer of ["parks-fill", "parks-line", "parks-label"]) visible(layer, !hidden.has("parque"));
       for (const layer of ["sectors-fill", "sectors-line"]) visible(layer, !hidden.has("densidade"));
+      visible("trees-heat", !hidden.has("arvore"));
       for (const layer of ["stations", "health", "schools", "accidents", "leisure", "colleges", "racks", "bike-lanes"]) {
         const kinds = KINDS.filter((kind) => !hidden.has(kind));
         if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
@@ -742,6 +767,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     if (bike) result.bicicletario = bike.racks.length;
     if (flood) result.alagamento = flood.points.length;
     if (sectors) result.densidade = sectors.sectors.length;
+    if (trees) result.arvore = trees.total;
     crashes?.points.forEach((p) => add(p[2] ? "fatal" : "acidente"));
     if (leisure) result.parque = leisure.parks.length;
     colleges?.colleges.forEach((p) => add(`fac_${p[2]}`));
@@ -751,7 +777,7 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
     transit?.stations.forEach((p) => add(p[2]));
     if (transit) result.onibus = transit.stops.length;
     return result;
-  }, [data, cars, bike, sectors, flood, crashes, leisure, colleges, health, schools, transit]);
+  }, [data, cars, bike, trees, sectors, flood, crashes, leisure, colleges, health, schools, transit]);
 
   const setAll = (kinds: Kind[]) => setOff(new Set(kinds));
   const groups = Object.keys(GROUPS) as Group[];
@@ -876,6 +902,8 @@ export function Map({ theme, data, flood, crashes, leisure, colleges, health, tr
                                   <span className="grid h-4 w-4 place-items-center rounded-full" style={{ background: color }}>
                                     <Icon size={10} color="#0b0f14" strokeWidth={2.5} />
                                   </span>
+                                ) : kind === "arvore" ? (
+                                  <span className="h-2.5 w-4 rounded-sm" style={{ background: "linear-gradient(90deg, #bbf7d0, #22c55e, #14532d)" }} />
                                 ) : (
                                   <span className="mx-0.5 h-2.5 w-2.5 rounded-full" style={{ background: color, boxShadow: kind === "alagamento" ? "0 0 0 1.5px #fff" : undefined }} />
                                 )}

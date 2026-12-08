@@ -69,6 +69,8 @@ python scripts/gerar_censo.py
 python scripts/gerar_setores.py
 ```
 
+As árvores de calçada vêm da camada `arvore` do GeoSampa, somadas pelo navegador numa grade de ~100 m e salvas em `data/raw/arvores/arvores.json`; depois rode `python scripts/gerar_arvores.py`.
+
 O segundo gera os polígonos simplificados dos setores (cerca de 3 MB, 1 MB comprimido) para a camada de densidade; o app só baixa esse arquivo quando a camada é ligada.
 
 O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
@@ -97,6 +99,7 @@ O primeiro comando exige `pandas`, `openpyxl` e `scipy`.
 | Infosiga (Detran-SP), acidentes de trânsito | Validada: 26.219 acidentes com vítima na capital em 12 meses, 87% com local |
 | SSP-SP, veículos subtraídos 2026 | Validada: 28.234 carros e motos roubados ou furtados com local (jan–out), um por boletim |
 | GeoSampa, vias para bicicleta e bicicletários | Validada: 2.135 trechos (720 km de ciclofaixa, 192 km de ciclovia, 43 km de ciclorrota) e 121 bicicletários |
+| GeoSampa, arborização viária | Validada: 652.976 árvores de calçada, somadas em 68.482 células de ~100 m (salvas pelo navegador) |
 | IBGE, Censo 2022 por setor censitário | Validada: 26.889 setores, 11.451.999 pessoas (bate com o total oficial). Sem renda: o IBGE ainda não publicou rendimento por setor |
 
 ### SSP-SP

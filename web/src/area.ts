@@ -2,7 +2,7 @@
  * Contagens que dependem do raio escolhido no slider, comparadas com a cidade no mesmo raio.
  * A referência é uma amostra dos locais urbanos (pontos com boletim de celular).
  */
-import { visiblePoints, type Accidents, type Census, type Data, type Flood, type LngLat, type Transit, type Vehicles } from "./data";
+import { visiblePoints, type Accidents, type Census, type Data, type Flood, type LngLat, type Transit, type StreetTrees, type Vehicles } from "./data";
 import { cityDistribution, Grid, percentile, quantile } from "./radius";
 
 type Theft = readonly [number, number, number, number];
@@ -19,13 +19,14 @@ export interface Indexes {
   stops: Grid<LngLat> | null;
   cars: Grid<Car> | null;
   sectors: Grid<Sector> | null;
+  trees: Grid<readonly [number, number, number]> | null;
 }
 
 export interface Area extends Indexes {
   radius: number;
 }
 
-export function buildIndexes(data: Data | null, crashes: Accidents | null, flood: Flood | null, transit: Transit | null, cars: Vehicles | null, census: Census | null): Indexes {
+export function buildIndexes(data: Data | null, crashes: Accidents | null, flood: Flood | null, transit: Transit | null, cars: Vehicles | null, census: Census | null, trees: StreetTrees | null): Indexes {
   return {
     refs: data ? data.points.filter((_, i) => i % 20 === 0).map((p) => [p[0], p[1]] as LngLat) : [],
     thefts: data && new Grid<Theft>(visiblePoints(data, true)),
@@ -35,6 +36,7 @@ export function buildIndexes(data: Data | null, crashes: Accidents | null, flood
     stops: transit && transit.stops.length ? new Grid<LngLat>(transit.stops) : null,
     cars: cars && new Grid<Car>(cars.points),
     sectors: census && new Grid<Sector>(census.points),
+    trees: trees && new Grid<readonly [number, number, number]>(trees.points),
   };
 }
 
@@ -150,4 +152,22 @@ export function profile(area: Area, census: Census, point: LngLat) {
     favela: people ? sum(8) / people : 0,
     district,
   };
+}
+
+/** Árvores de calçada no raio (pela grade de ~100 m), comparadas com a cidade. Mais é melhor. */
+export function greenery(area: Area, point: LngLat) {
+  const grid = area.trees!;
+  const r = area.radius;
+  const count = grid.sum(point, r, (p) => p[2]);
+  const ref = cityDistribution(`arvores:${r}`, area.refs, (q) => grid.sum(q, r, (p) => p[2]));
+  const pct = percentile(ref, count);
+  const level =
+    pct >= 75
+      ? ({ status: "good", text: "Bem mais arborizado que a mediana" } as const)
+      : pct >= 50
+        ? ({ status: "good", text: "Mais arborizado que a mediana" } as const)
+        : pct >= 25
+          ? ({ status: "ok", text: "Um pouco menos que a mediana" } as const)
+          : ({ status: "warn", text: "Pouca árvore na calçada" } as const);
+  return { count, median: quantile(ref, 0.5), percentile: pct, perKm: count / ((Math.PI * r * r) / 1e6), level } as const;
 }
