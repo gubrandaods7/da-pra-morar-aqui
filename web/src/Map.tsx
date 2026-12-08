@@ -240,8 +240,6 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
   const [heatOnly, setHeatOnly] = useState(false);
   // a malha dos setores é pesada: só baixa quando a camada é ligada
   const [sectors, setSectors] = useState<Sectors | null>(null);
-  // cada árvore (650 mil pontos): também só baixa quando a camada é ligada
-  const [treeDots, setTreeDots] = useState<GeoJSON.Feature[] | null>(null);
   // com um card aberto, vale o foco; senão, a escolha do painel
   const groupsKey = focus?.groups.join() ?? "";
   const hidden = useMemo(
@@ -335,7 +333,7 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
         filter: ["==", ["get", "part"], "outside"],
         paint: { "line-color": LOOK[look].edge, "line-width": look === "satellite" ? 2.5 : 1.5, "line-dasharray": [3, 2], "line-opacity": 0.7 },
       });
-      for (const id of ["sectors", "trees", "tree-dots", "parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
+      for (const id of ["sectors", "trees", "parks", "leisure", "colleges", "thefts", "vehicles", "bike-lanes", "racks", "accidents", "floods", "health", "schools", "stops", "stations", "area"]) {
         instance.addSource(id, { type: "geojson", data: collection([]) });
       }
       // densidade por baixo de tudo, depois os parques
@@ -401,37 +399,21 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
           "heatmap-opacity": HEAT_FADE,
         },
       });
-      // de longe: mancha suave de onde há mais árvores, que some ao aproximar
+      // mancha suave de onde há mais árvores, em qualquer zoom
       instance.addLayer({
         id: "trees-heat",
         type: "heatmap",
         source: "trees",
-        maxzoom: 15,
         paint: {
           "heatmap-weight": ["/", ["get", "n"], 40],
-          // o raio acompanha ~300 m no chão, então a mancha tem a mesma força em qualquer zoom
-          "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 3, 15, 96],
-          "heatmap-intensity": 0.7,
+          // até o zoom 15 o raio acompanha ~300 m no chão; depois cresce menos (raios enormes pesam)
+          // e a intensidade compensa, para a mancha manter a mesma força
+          "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 3, 15, 96, 16, 160, 18, 300],
+          "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 15, 0.7, 16, 1, 18, 4.6],
           "heatmap-color": [
             "interpolate", ["linear"], ["heatmap-density"],
             0, "rgba(22,163,74,0)", 0.15, "rgba(74,222,128,0)", 0.35, "rgba(74,222,128,0.45)", 0.6, "rgba(34,197,94,0.65)", 0.85, "rgba(21,128,61,0.8)", 1, "rgba(20,83,45,0.85)",
           ],
-          "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, 1, 15, 0],
-        },
-      });
-      // de perto: cada árvore no lugar onde está
-      instance.addLayer({
-        id: "tree-dots",
-        type: "circle",
-        source: "tree-dots",
-        minzoom: 13.5,
-        paint: {
-          "circle-color": "#22c55e",
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 1.6, 16, 3, 18, 5.5],
-          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.5, 0.85],
-          "circle-stroke-color": "#14532d",
-          "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 14, 0, 16, 0.8],
-          "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.5, 0.9],
         },
       });
       instance.addLayer({
@@ -623,29 +605,6 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
     setSource("trees", trees.points.map(([lon, lat, n]) => feature([lon, lat], { n })));
   }, [ready, trees]);
 
-  const wantTrees = !hidden.has("arvore");
-  useEffect(() => {
-    if (!wantTrees || treeDots) return;
-    fetch(`${import.meta.env.BASE_URL}data/arvores_pontos.json`)
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then(({ deltas }: { deltas: number[] }) => {
-        // inteiros de 1e-5 grau, cada ponto como diferença do anterior
-        const out: GeoJSON.Feature[] = new Array(deltas.length / 2);
-        let x = 0, y = 0;
-        for (let i = 0; i < deltas.length; i += 2) {
-          x += deltas[i]; y += deltas[i + 1];
-          out[i / 2] = { type: "Feature", geometry: { type: "Point", coordinates: [x / 1e5, y / 1e5] }, properties: {} };
-        }
-        setTreeDots(out);
-      })
-      .catch(() => {});
-  }, [wantTrees, treeDots]);
-
-  useEffect(() => {
-    if (!ready || !treeDots) return;
-    setSource("tree-dots", treeDots);
-  }, [ready, treeDots]);
-
   useEffect(() => {
     if (!ready || !flood) return;
     setSource("floods", flood.points.map((p) => feature(p, { tip: "Ocorrência de alagamento (Defesa Civil)" })));
@@ -770,7 +729,6 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
       for (const layer of ["parks-fill", "parks-line", "parks-label"]) visible(layer, !hidden.has("parque"));
       for (const layer of ["sectors-fill", "sectors-line"]) visible(layer, !hidden.has("densidade"));
       visible("trees-heat", !hidden.has("arvore"));
-      visible("tree-dots", !hidden.has("arvore"));
       for (const layer of ["stations", "health", "schools", "accidents", "leisure", "colleges", "racks", "bike-lanes"]) {
         const kinds = KINDS.filter((kind) => !hidden.has(kind));
         if (instance.getLayer(layer)) instance.setFilter(layer, ["in", ["get", "kind"], ["literal", kinds]]);
@@ -948,7 +906,7 @@ export function Map({ theme, base, data, flood, crashes, leisure, colleges, heal
                           <div className="space-y-1">
                             <div className="h-2 rounded-full" style={{ background: "linear-gradient(to right, rgba(74,222,128,0.25), #22c55e, #15803d, #14532d)" }} />
                             <div className="flex justify-between text-[10px] text-faint"><span>poucas</span><span>muitas</span></div>
-                            <p className="text-[10px] text-faint">De longe, a mancha mostra onde há mais árvores de calçada. Aproxime para ver cada uma.</p>
+                            <p className="text-[10px] text-faint">A mancha mostra onde há mais árvores de calçada.</p>
                           </div>
                         )}
                         {group === "people" && (
